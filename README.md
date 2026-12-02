@@ -1,11 +1,9 @@
 # LiftoffReplayPlus
 
-Liftoff Replay Plus is an unofficial BepInEx mod for Liftoff 2.0 that adds tools for studying replays and flying multiplayer. It is not affiliated with Liftoff or its developers.
+Liftoff Replay Plus is an unofficial BepInEx mod for Liftoff 2.0 with tools for studying replays and flying multiplayer. It is not affiliated with Liftoff or its developers.
 
-- **Replays** - race lines with speed heatmap, live deltas between pilots, gate-to-gate splits, stick input graphs, picture-in-picture views, freecam and orbit cameras, xray, and trimming.
-- **Multiplayer** - picture-in-picture views and live input graphs for other pilots, freecam, gate splits with lap history, a lobby browser that can join when a slot opens, chat formatting, and workshop auto download.
-
-Every control can be rebound.
+- **Replays:** race lines with a speed heatmap, live deltas between pilots, gate-to-gate splits, stick input graphs, picture-in-picture, freecam and orbit cameras, xray, and trimming.
+- **Multiplayer:** picture-in-picture and live input graphs for other pilots, freecam, gate splits with lap history, a lobby browser that can join when a slot opens, chat formatting, and workshop auto download.
 
 A massive thank you to **H.K.** for helping bug test during development.
 
@@ -54,40 +52,33 @@ A massive thank you to **H.K.** for helping bug test during development.
 
 ### New install (full release ZIP)
 
-The release ZIP bundles everything needed: the BepInEx loader, Unity Doorstop, and the plugin itself.
+The release ZIP includes the BepInEx loader, Unity Doorstop, and the plugin.
 
-1. Download the full ZIP (`LiftoffReplayPlus-<version>.zip`) from the [latest release](https://github.com/Dapacaa/LiftoffReplayPlus/releases/latest).
-2. Find your Liftoff installation folder, the one that contains `Liftoff.exe`. In Steam, right-click Liftoff > Manage > Browse local files (by default `C:\Program Files (x86)\Steam\steamapps\common\Liftoff`).
-3. Extract the ZIP into that folder, so `BepInEx\`, `winhttp.dll`, and `doorstop_config.ini` end up next to `Liftoff.exe`.
-4. Start Liftoff. The mod is loaded automatically; no further setup is needed.
+1. Download `LiftoffReplayPlus-<version>.zip` from the [latest release](https://github.com/Dapacaa/LiftoffReplayPlus/releases/latest).
+2. Open your Liftoff folder, the one with `Liftoff.exe` in it. In Steam, right-click Liftoff > Manage > Browse local files (by default `C:\Program Files (x86)\Steam\steamapps\common\Liftoff`).
+3. Extract the ZIP there, so `BepInEx\`, `winhttp.dll`, and `doorstop_config.ini` sit next to `Liftoff.exe`.
+4. Start Liftoff.
 
 ### Already have BepInEx installed?
 
-Use the standalone `LiftoffReplayPlus.dll` instead:
-
-1. Download `LiftoffReplayPlus.dll` from the [latest release](https://github.com/Dapacaa/LiftoffReplayPlus/releases/latest).
-2. Place it in `<Liftoff>\BepInEx\plugins\`.
-3. Start Liftoff.
+Download `LiftoffReplayPlus.dll` from the [latest release](https://github.com/Dapacaa/LiftoffReplayPlus/releases/latest), put it in `<Liftoff>\BepInEx\plugins\`, and start Liftoff.
 
 ## User Interface
 
-The game's replay interface is replaced with the mod's own: the playback bar, the Stick Cam overlay, the Settings panel, Stick Graphs, PIP windows, and the Control Bindings window.
+The mod replaces the game's replay interface with its own: the playback bar, the Stick Cam overlay (the spectated pilot's sticks), the Settings panel, stick graphs, PIP windows, and the Control Bindings window.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Screenshotui.png" alt="User interface" width="620">
 </p>
 
-- **Draggable** - every element, including the playback bar and the Stick Cam overlay, can be dragged anywhere on the screen.
-- **Resizable** - the playback bar, Stick Cam overlay, input graphs, Splits window, and PIP windows can be resized from their edges or corners.
-- **Pinnable** - use the pin button to keep the playback bar (or an open window) on screen instead of fading away when the mouse is idle.
-- **Persistent** - overlay positions and sizes, Dark Mode, Stick Cam, Drone Trails, PIP settings, key bindings, and whether the Settings panel is open are saved in the BepInEx config file and restored on the next launch. A few per-replay choices are not saved.
+Drag anything to move it. The playback bar, Stick Cam, graphs, Splits window, and PIP windows also resize from their edges and corners. The playback bar and open windows fade out when the mouse is idle; the pin button keeps one on screen.
+
+Window positions and sizes, key bindings, and most settings are saved in the BepInEx config file.
 
 ## Leaderboard Menu
 
-The leaderboard screen includes a few quality-of-life improvements:
-
-- **Track search** - type in the track selector to filter the track list by name, so you do not have to scroll through every track.
-- **Drag to select pilots** - click and drag across the pilot rows to check or uncheck multiple pilot toggles at once. The game's limit of 5 selected pilots still applies.
+- Type in the track selector to filter the track list by name.
+- Click and drag across the pilot rows to check or uncheck several pilots at once. The game's limit of 5 pilots still applies.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/LeaderboardSearch.gif" alt="Track search" width="420">
@@ -98,12 +89,11 @@ The leaderboard screen includes a few quality-of-life improvements:
 
 ### Race Lines, Deltas, and Name Tags
 
-Every selected pilot's flight path is drawn as a colored race line, so you can see exactly where each drone flew.
+Each selected pilot's flight path is drawn as a race line in their color. `L` shows or hides all lines, and the Line column in the Settings panel (gear icon) does it per pilot. `K` switches between smoothed and recorded lines, and `J` keeps lines visible through terrain. Point at a line to see the pilot's speed there.
 
-- **Race Lines** - `L` shows or hides all lines; the Line column in the Settings panel (gear icon) shows or hides individual pilots. Lines can be drawn smoothed or as recorded (`K`), and Show Lines Through Objects (`J`) keeps them visible behind terrain.
-- **Delta Display** (`M`) - shows how far ahead or behind each drone is compared with the reference pilot, chosen in the Settings panel's Ref column. Each lap is matched to the reference lap from start to finish by position and direction, then lined up exactly at every gate both pilots flew through and at the finish. It stays steady through crossings and close passes, agrees with the [Splits](#splits) at each gate, and ends on the real lap-time gap.
-- **Hover readout** - point at a race line to see that pilot's speed at that spot.
-- **Name Tags** (`N`) - an in-world name tag over each drone. In freecam or the orbit camera, click a name tag to spectate that pilot.
+The Delta Display (`M`) shows how far each drone is ahead of or behind the reference pilot, picked in the Settings panel's Ref column. Laps are matched along the whole path and lined up at every gate and at the finish, so the delta holds steady through crossings and close passes, agrees with the [Splits](#splits) at each gate, and ends on the real lap-time gap.
+
+Name tags (`N`) float over each drone. In freecam or the orbit camera, click a tag to spectate that pilot.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/RacelinesNametags.gif" alt="Toggling race lines, deltas and name tags" width="420">
@@ -112,15 +102,11 @@ Every selected pilot's flight path is drawn as a colored race line, so you can s
 
 ### Smooth Drone Trails
 
-Optional custom trails can be enabled in Settings -> Effects/UI.
-
-- Uses smooth world-space line trails instead of Liftoff's jagged native trails.
-- Each trail follows the pilot's race-line color and fades/tapers toward its older end.
-- Trail history is capped and movement-sampled to keep the performance impact low.
+Turn on Drone Trails in Settings > Effects/UI to replace Liftoff's jagged trails with smooth ones. Each trail is drawn in the pilot's race-line color and tapers off behind the drone.
 
 ### Xray
 
-Xray (`X`) turns the track objects around the spectated drone into wireframes, so you can see the drone and its line through walls and terrain.
+`X` turns the track objects around the spectated drone into wireframes, so you can see the drone and its line through walls and terrain.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Xray.gif" alt="Xray showing race lines through terrain" width="420">
@@ -128,7 +114,7 @@ Xray (`X`) turns the track objects around the spectated drone into wireframes, s
 
 ### Speed Heatmap
 
-Color the race lines by speed, so a glance shows exactly where each pilot braked and where they carried the most speed around a corner. Slow sections are drawn red, transitioning through orange and yellow up to green as the drone speeds up (`H` toggles).
+`H` colors the race lines by speed, from red where the drone is slow through orange and yellow to green where it is fast. It shows where each pilot braked and where they carried speed through a corner.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/SpeedHeatmap.png" alt="Speed heatmap overlay" width="620">
@@ -136,15 +122,13 @@ Color the race lines by speed, so a glance shows exactly where each pilot braked
 
 ### Stick Graph
 
-The Stick Graph is a full-lap chart of a pilot's recorded stick inputs, useful for studying how a lap was flown, for example whether a time loss came from the throttle or a pitch error. Open it for the spectated pilot with `G`, or for any pilot from the Graph column in the Settings panel.
+A full-lap chart of a pilot's recorded stick inputs, for finding where a lap went wrong, for example whether time was lost on throttle or a pitch error. `G` opens one for the spectated pilot, and the Graph column in the Settings panel opens one for any pilot.
 
-- **Channels** - switch between Throttle, Yaw, Roll, and Pitch from the dropdown in the graph's title bar.
-- **Pilot selector** - a dropdown on the title bar switches which pilot the graph shows, without closing the window.
-- **Multiple graphs** - open graphs for several pilots at once. The `+` button opens a copy of the current graph, for example to compare two channels of the same pilot side by side.
-- **Speed heatmap** (striped button) - colors the trace by the drone's speed at each moment, on the same scale and colors as the race-line heatmap, so you can see what the sticks were doing where the drone slowed down.
-- **Playhead** - a white cursor shows exactly where the current replay time is within the lap.
-- **Hover readout** - point at the trace to see the lap time, speed, and stick position at that moment. Yaw, roll, and pitch read from -100% to +100% around center.
-- **Draggable and resizable** - grab anywhere on the graph to move it, or drag its edges and corners to resize it. Use the pin button to keep it from fading out when the mouse is idle.
+- The title bar has dropdowns for the pilot and the channel (throttle, yaw, roll, or pitch).
+- `+` opens a copy of the graph, for example to compare two channels of the same pilot. Graphs for several pilots can be open at once.
+- The striped button colors the trace by speed, on the same scale as the race-line heatmap.
+- A white line marks the current replay time.
+- Point at the trace to see the lap time, speed, and stick position. Yaw, roll, and pitch read from -100% to +100%.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/InputGraph.gif" alt="Stick graph showing stick inputs" width="420">
@@ -152,11 +136,11 @@ The Stick Graph is a full-lap chart of a pilot's recorded stick inputs, useful f
 
 ### Splits
 
-The Splits window breaks the lap into gate-to-gate splits (S1, S2, ...) and shows each selected pilot's lap as a row of colored bars, so you can see at a glance where time was gained or lost. Open it with the splits button (colored bars) on the playback bar.
+The Splits window breaks the lap into gate-to-gate splits (S1, S2, ...) and shows each pilot's lap as a row of colored bars. Open it with the splits button on the playback bar.
 
-- **Colors** - greener is faster. Each split is compared with the reference pilot from the Settings panel's Ref column: green where the pilot was faster, grey where they were even (so the reference's own row is grey), and yellow then red as they get slower (red is 10% or more). The `vs Ref` button switches to comparing against the fastest time anyone set in each split, where the fastest is green.
-- **Hover** - shows the split's gates, its time, and the gap to the reference or the best, and highlights that stretch on the race line.
-- **Click** - jumps the replay to where that pilot starts the split. Right-click and choose Trim playback to split to [trim](#replay-trim) the replay to exactly that split.
+Greener is faster. Each split is compared with the reference pilot: green is faster, grey is even (so the reference's own row is grey), and yellow to red is slower, red being 10% or more. The `vs Ref` button switches to comparing with the fastest time in each split.
+
+Hover a split to see its gates, its time, and the gap, and to highlight it on the race line. Click a split to jump there, or right-click it and choose Trim playback to split.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Splits.png" alt="Splits window comparing two pilots" width="620">
@@ -164,12 +148,7 @@ The Splits window breaks the lap into gate-to-gate splits (S1, S2, ...) and show
 
 ### Picture in Picture
 
-Watch any pilot's FPV in its own window while the replay plays. Press `P` for the spectated pilot, or use the PIP column in the Settings panel.
-
-- Move, resize, pin, and close each PIP window independently.
-- Once the UI hides, each window shows its pilot's name in the corner, in that pilot's color.
-- Choose automatic or fixed 15 Hz, 30 Hz, or 60 Hz refresh rates.
-- Choose the PIP render resolution and draw distance.
+Watch any pilot's FPV in its own window. `P` opens one for the spectated pilot, and the PIP column in the Settings panel opens one for any pilot. When the UI hides, each window shows its pilot's name in their color. Refresh rate (auto, 15, 30, or 60 Hz), resolution, and draw distance are in the Settings panel.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/PIP.gif" alt="Picture-in-picture replay windows" width="620">
@@ -177,11 +156,7 @@ Watch any pilot's FPV in its own window while the replay plays. Press `P` for th
 
 ### Replay Trim
 
-Trim the replay to focus on a specific section, for example studying one gate sequence over and over without the replay running past it. The trimmed region is highlighted orange on the slider and on the stick graphs.
-
-- **Toggle** - the trim button on the playback bar turns trimming on and off.
-- **Handles** - drag the orange flag handles on the slider to set the start and end of the trimmed region.
-- **Trim to a split** - right-click a split in the [Splits](#splits) window and choose Trim playback to split to trim exactly to that gate-to-gate stretch.
+Trim limits playback to one section, for example to watch the same few gates over and over. Turn it on with the trim button on the playback bar, then drag the orange flags on the slider to set the start and end. The trimmed section is highlighted on the slider and the stick graphs. To trim to exactly one split, right-click it in the [Splits](#splits) window.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Trim.gif" alt="Trimming the replay with flag handles" width="420">
@@ -189,10 +164,7 @@ Trim the replay to focus on a specific section, for example studying one gate se
 
 ### Camera Zoom
 
-`Z` toggles camera zoom in freecam or third-person view - the camera smoothly zooms in on the spectated drone.
-
-- **Scroll wheel** while zoomed zooms further in or out, down to 2° FOV for close inspection.
-- Press `Z` again to zoom back out.
+In freecam or third person, `Z` zooms the camera in on the spectated drone. The scroll wheel zooms further, down to a 2° FOV, and `Z` again zooms back out.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Zoom.gif" alt="Camera zoom on the spectated drone" width="420">
@@ -202,47 +174,46 @@ Trim the replay to focus on a specific section, for example studying one gate se
 
 | Control | Action |
 | --- | --- |
-| `K` | Toggle line smoothing |
-| `R` | Restart the current replay |
-| `X` | Toggle Xray |
-| `Space` | Play/pause replay or restart a finished replay |
-| `1` through `5` (or keypad `1`-`5`) | Spectate the corresponding pilot |
-| Left / Right arrow | Step replay backward / forward |
-| `,` / `.` | Decrease / increase playback speed |
-| `N` | Toggle name tags |
+| `Space` | Play/pause, or restart a finished replay |
+| `R` | Restart the replay |
+| Left / Right arrow | Step backward / forward |
+| `,` / `.` | Slower / faster playback |
+| `/` | Toggle loop |
+| `1` to `5` (or keypad) | Spectate that pilot |
 | `L` | Toggle all race lines |
-| `J` | Toggle Show Lines Through Objects |
+| `K` | Toggle line smoothing |
+| `J` | Toggle lines through objects |
 | `M` | Toggle Delta Display |
 | `H` | Toggle Speed Heatmap |
-| `/` | Toggle replay loop |
-| `W`, `A`, `S`, `D` | Hold to enter the free camera, then move it |
-| `Shift` | Move the free camera faster |
-| `Z` | Toggle camera zoom (scroll wheel zooms in/out further while zoomed) |
-| `G` | Open the stick graph for the spectated pilot |
-| `P` | Open a PIP window for the spectated pilot |
-| Left-click a name tag | Spectate that pilot (in freecam or the orbit camera) |
-| Mouse wheel | Change orbit distance |
-| Right mouse button | Orbit from the native camera or look with the free camera |
-| `V` | Toggle first person / third person (replaces the game's three-step cycle); from freecam, return to the drone camera; from the orbit camera, go to first person |
-| Middle mouse button | Return to the drone camera |
+| `N` | Toggle name tags |
+| `X` | Toggle Xray |
+| `G` | Stick graph for the spectated pilot |
+| `P` | PIP window for the spectated pilot |
+| `W`, `A`, `S`, `D` | Hold to enter freecam, then move (`Shift` for faster) |
+| `Z` | Toggle camera zoom (scroll wheel to adjust) |
+| `V` | Switch first / third person. From freecam, back to the drone camera; from orbit, to first person |
+| Right mouse button | Orbit, or look around in freecam |
+| Mouse wheel | Orbit distance |
+| Middle mouse button | Back to the drone camera |
+| Left-click a name tag | Spectate that pilot (freecam or orbit) |
 
-All keys listed above are the defaults and can be rebound in-game (except the arrow keys and mouse actions, which are fixed). The Splits window has no default key; give it one in [Control Bindings](#control-bindings).
+These are the default keys. Everything except the arrow keys and mouse can be rebound in [Control Bindings](#control-bindings), where you can also give the Splits window a key.
 
 ## Multiplayer Features
 
-Everything in this section works while you are in a multiplayer room, including when you are flying alone in it.
+These work in any multiplayer room, even when you are the only pilot in it.
 
 ### Multiplayer Menu
 
-Press `F2` in a multiplayer room to open the multiplayer menu. It is draggable and pinnable like the replay windows, and it remembers whether you left it open, so it comes back by itself the next time you join a room. It holds:
+`F2` opens the multiplayer menu. If you leave it open, it opens again the next time you join a room. It has:
 
-- **Pilots** - every pilot in the room, with buttons to show their name tag, stick cam, live input graph, and PIP window.
-- **Drone** - the [Drone Switcher](#drone-switcher).
-- **PiP Settings** - refresh rate, resolution, draw distance, names/delta inside PIP windows, and External Monitor PiP.
-- **Display** - Live Input Graph, Dark Mode, Names above Drones, and Gate Splits.
-- **Workshop** - the room's workshop track, see [Workshop Download](#workshop-download).
-- **Lobby Browser** - opens the [Lobby Browser](#lobby-browser-and-lobby-watcher).
-- **Keyboard button** (title bar) - opens the [Control Bindings](#control-bindings) window.
+- **Pilots:** everyone in the room, with buttons for their name tag, stick cam, live input graph, and PIP window.
+- **Drone:** the [Drone Switcher](#drone-switcher).
+- **PiP Settings:** refresh rate, resolution, draw distance, names and delta inside PIP windows, and External Monitor PiP.
+- **Display:** Live Input Graph, Dark Mode, Names above Drones, and Gate Splits.
+- **Workshop:** the room's workshop track (see [Workshop Download](#workshop-download)).
+- **Lobby Browser:** opens the [Lobby Browser](#lobby-browser-and-lobby-watcher).
+- The keyboard button in the title bar opens [Control Bindings](#control-bindings).
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/MPSettingsUI.png" alt="Multiplayer menu" width="300">
@@ -250,11 +221,11 @@ Press `F2` in a multiplayer room to open the multiplayer menu. It is draggable a
 
 ### Pilot PIP Windows and Live Input Graphs
 
-- **PIP windows** - watch any other pilot's FPV in its own window while you fly or spectate. Each window has a pilot dropdown in its title bar and can be moved, resized, pinned, and closed independently. When the title bar hides, the pilot's name stays in the corner in their color.
-- **Live Input Graph** - a running chart of a pilot's stick inputs. The history survives resets and respawns, and the gap where no input was received is drawn as a red trace. If the pilot leaves, the graph switches to the next available pilot.
-- **Docking** - graphs can be docked inside a PIP window.
-- **External Monitor PiP** (Windows only) - shows a PIP window in its own desktop window, so it can sit on a second monitor.
-- **Names above Drones** (`N`) - in-world name tags over every pilot's drone.
+PIP windows show another pilot's FPV while you fly or spectate. Pick the pilot from the dropdown in the window's title bar; when the title bar hides, their name stays in the corner in their color. External Monitor PiP opens a PIP in its own desktop window, so you can put it on a second monitor.
+
+The Live Input Graph is a running chart of a pilot's sticks. It keeps its history through resets and respawns, draws stretches with no input as a red trace, and moves to the next pilot if that pilot leaves. Graphs and stick cams can be docked inside a PIP window.
+
+Names above Drones (`N`) puts a name tag over every pilot's drone.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/MPPilotWindows.png" alt="Pilot PIP window, live input graph and stick cams" width="420">
@@ -263,29 +234,25 @@ Press `F2` in a multiplayer room to open the multiplayer menu. It is draggable a
 
 ### Multiplayer Cameras
 
-- **Freecam** (`E`) - fly a free camera around the track. Your drone's controls are paused while it is on. Move with `W`, `A`, `S`, `D`, look with the right mouse button, and hold `Shift` to go faster. Press `E` again to return.
-- **Zoom on a pilot** (`Z`) - the camera zooms in on a pilot from where you are. `1`-`8` switch pilots and the scroll wheel refines the zoom.
-- **Spectate orbit** - while spectating another pilot in third person, right-drag to orbit around their drone and use the mouse wheel to change the distance. Middle-click returns to the game's chase view.
+- **Freecam** (`E`): fly a free camera around the track. Your drone's controls are paused while it is on. Move with `W`, `A`, `S`, `D`, look with the right mouse button, and hold `Shift` to go faster. `E` again returns to your drone.
+- **Zoom** (`Z`): zooms in on a pilot from where the camera is. `1` to `8` switch pilots and the scroll wheel adjusts the zoom.
+- **Spectate orbit:** while spectating someone in third person, right-drag to orbit their drone and use the mouse wheel for distance. Middle-click returns to the game's chase view.
 
 <!-- screenshot: multiplayer freecam / zoom -->
 
 ### Gate Splits and Lap History
 
-Turn on **Gate Splits** in the multiplayer menu to show a per-gate split panel while racing.
+Turn on Gate Splits in the multiplayer menu for a split panel while you race. It shows gate-to-gate times or running lap times, each with the delta to your best.
 
-- **Segments or Cumulative** - show gate-to-gate segment times or running lap times, each with the delta to your best.
-- **Lap History** - opens a window with a graph of every lap, compared against your best lap or as absolute lap times. Laps can be edited or deleted, and the best can be cleared.
-- Laps are saved between sessions.
+Lap History graphs every lap, either against your best lap or as lap times. Laps can be edited or deleted, the best can be cleared, and laps are saved between sessions.
 
 <!-- screenshot: gate splits panel and lap history -->
 
 ### Lobby Browser and Lobby Watcher
 
-Open the **Lobby Browser** from the multiplayer menu to see the public rooms with their host, track, environment, game mode, and player count, and join one directly.
+The Lobby Browser, opened from the multiplayer menu, lists public rooms with their host, track, environment, game mode, and player count, and joins them directly.
 
-- **Watch lobbies** - select one or more full lobbies to watch.
-- **Alert on free slot** - shows a prompt with a Join button when a watched lobby gets a free slot.
-- **Auto-join selected** - joins a watched lobby automatically as soon as a slot opens.
+Select full lobbies to watch them. With Alert on free slot, a Join prompt pops up when one of them has room; with Auto-join selected, you join as soon as a slot opens.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/LobbyViewer.png" alt="Lobby browser" width="620">
@@ -293,68 +260,64 @@ Open the **Lobby Browser** from the multiplayer menu to see the public rooms wit
 
 ### Leaderboard Replays and Back to Lobby
 
-- **Replays from the in-game leaderboard** - in the multiplayer leaderboard popup, pick a pilot's run and load its replay directly, without leaving the room. Each row also shows the date of the run.
-- **Back to Lobby** - while watching a replay from a room, the Back to Lobby button returns you to the room without leaving it, even if the host has changed track in the meantime.
+In a room, pick a run in the leaderboard popup and load its replay without leaving the room. Each row also shows when the run was set. While watching, Back to Lobby takes you back to the room, even if the host has changed track since.
 
 ### Drone Switcher
 
-Switch your drone from the multiplayer menu: pick it from a searchable list of your drones, or give any drone its own hotkey with the key button next to it.
+Switch drones from the multiplayer menu: pick one from a searchable list of your drones, or give any drone its own hotkey with the key button next to it.
 
 ### Chat Tools
 
-- **Select and copy** - drag across chat messages to select them, then press `Ctrl+C` or right-click and choose Copy. `Ctrl+Shift+C` copies the whole chat.
-- **Text formatting** - the `T` button on the chat window opens a format bar: bold, italic, smaller/larger text, clear formatting, and a color picker with four saved color presets. Formatting counts toward the chat's character limit.
+- Drag across chat messages to select them, then press `Ctrl+C` or right-click > Copy. `Ctrl+Shift+C` copies the whole chat.
+- The `T` button on the chat window opens a format bar with bold, italic, smaller and larger text, clear formatting, and a color picker with four saved colors. Formatting counts toward the chat's character limit.
 
 <!-- screenshot: chat format bar -->
 
 ### Workshop Download
 
-The multiplayer menu shows the workshop track (and race) the room is using, with a Copy Link button for its Steam workshop page.
-
-- **Download** subscribes to and downloads it from the Steam workshop.
-- **Auto Download** does that automatically whenever the room's track changes. Items you already have installed and up to date are skipped.
+The multiplayer menu shows the room's workshop track (and race), with a Copy Link button for its Steam workshop page. Download subscribes to it and downloads it. Auto Download does that whenever the room's track changes, skipping items you already have up to date.
 
 ### Multiplayer Controls
 
 | Control | Action |
 | --- | --- |
 | `F2` | Open/close the multiplayer menu |
-| `E` | Toggle multiplayer freecam |
+| `E` | Toggle freecam |
 | `W`, `A`, `S`, `D` | Move the freecam (`Shift` for faster) |
-| `Z` | Zoom on a pilot; `1`-`8` switch pilots, scroll wheel refines |
+| `Z` | Zoom on a pilot; `1` to `8` switch pilots, scroll wheel adjusts |
 | `N` | Toggle Names above Drones |
-| `Ctrl+1` through `Ctrl+5` | Open a PIP window for that pilot |
-| `V` | Toggle first person / third person; from freecam or zoom, return to your drone |
-| Right mouse button | Look with the freecam, or orbit while spectating in third person |
-| Middle mouse button | Return to the drone camera |
+| `Ctrl+1` to `Ctrl+5` | PIP window for that pilot |
+| `V` | Switch first / third person. From freecam or zoom, back to your drone |
+| Right mouse button | Look around in freecam, or orbit while spectating in third person |
+| Middle mouse button | Back to the drone camera |
 
-Live Input Graph has no default key; give it one in [Control Bindings](#control-bindings).
+Live Input Graph has no default key; you can set one in [Control Bindings](#control-bindings).
 
 ## Control Bindings
 
-Open the Control Bindings window from the keyboard icon on the replay playback bar or in the multiplayer menu's title bar. Click the button next to any action and press the key you want (Escape cancels). Reset Defaults restores the stock bindings, and changes are saved across sessions.
+Open Control Bindings from the keyboard button on the playback bar or in the multiplayer menu's title bar. Click the button next to an action and press a key (Escape cancels). Reset Defaults restores the original keys.
 
-The default keys avoid Liftoff's own keyboard shortcuts. If you bind a mod action onto a key Liftoff also uses, the mod action wins and Liftoff ignores that press.
+The default keys avoid Liftoff's own shortcuts. If you bind an action to a key Liftoff also uses, the mod takes that key press and Liftoff ignores it.
 
 ## Enabling / Disabling the Mod
 
-While mods are loaded, Liftoff does not post your multiplayer times on some maps. To turn the mod (and BepInEx) off without uninstalling:
+While mods are loaded, Liftoff does not post your multiplayer times on some maps. To turn the mod (and BepInEx) off without uninstalling it:
 
 1. Close Liftoff.
-2. In the Liftoff installation folder, rename the `BepInEx` folder to something else, for example `BepInEx_Disabled`.
-3. Start Liftoff. It now runs without any mods.
-4. To re-enable, close Liftoff and rename the folder back to `BepInEx`.
+2. In the Liftoff folder, rename `BepInEx` to something else, for example `BepInEx_Disabled`.
+3. Start Liftoff. It now runs without mods.
+4. To turn it back on, close Liftoff and rename the folder back to `BepInEx`.
 
-No game files are modified; this only hides the mod loader from the game.
+No game files are changed; renaming the folder only hides the mod loader from the game.
 
 ## Building From Source
 
-The plugin compiles against the game's own DLLs and BepInEx's, which are not part of this repository. You need:
+The plugin compiles against the game's DLLs and BepInEx's, which are not in this repository. You need:
 
 - Windows with Liftoff installed, and BepInEx installed into it (the [full release ZIP](#new-install-full-release-zip) does that).
 - The [.NET SDK](https://dotnet.microsoft.com/download) and the [.NET Framework 4.7.2 Developer Pack](https://dotnet.microsoft.com/download/dotnet-framework/net472).
 
-From the repository folder, build with `LiftoffDir` set to your Liftoff folder (the one that contains `Liftoff.exe`):
+From the repository folder, build with `LiftoffDir` set to your Liftoff folder (the one with `Liftoff.exe`):
 
 ```powershell
 dotnet build -c Release -p:LiftoffDir="C:\Program Files (x86)\Steam\steamapps\common\Liftoff"
