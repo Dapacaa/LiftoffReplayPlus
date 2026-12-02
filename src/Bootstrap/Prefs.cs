@@ -35,6 +35,11 @@ namespace LiftoffGhostLines
         internal static ConfigEntry<bool> settingsPanelPositionCustomizedConfig;
         internal static ConfigEntry<float> settingsPanelPositionXConfig;
         internal static ConfigEntry<float> settingsPanelPositionYConfig;
+        internal static ConfigEntry<bool> splitsWindowCustomizedConfig;
+        internal static ConfigEntry<float> splitsWindowXConfig;
+        internal static ConfigEntry<float> splitsWindowYConfig;
+        internal static ConfigEntry<float> splitsWindowWidthConfig;
+        internal static ConfigEntry<float> splitsWindowHeightConfig;
         internal static ConfigEntry<bool> pipEnabledConfig;
         internal static ConfigEntry<bool> pipRefreshAutoConfig;
         internal static ConfigEntry<int> pipRefreshHzConfig;

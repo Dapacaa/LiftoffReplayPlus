@@ -207,6 +207,10 @@ namespace LiftoffGhostLines
             if (replayReady && bindingListeningFor == null && Time.frameCount != bindingCaptureSuppressFrame && Input.GetKeyDown(GhostLinesPlugin.GetBinding("graph")))
                 OpenStickGraph();
 
+            if (replayReady && bindingListeningFor == null && Time.frameCount != bindingCaptureSuppressFrame &&
+                GhostLinesPlugin.GetBinding("sectors") != KeyCode.None && Input.GetKeyDown(GhostLinesPlugin.GetBinding("sectors")))
+                ToggleSectorWindow();
+
             if (replayReady && bindingListeningFor == null && Time.frameCount != bindingCaptureSuppressFrame && Input.GetKeyDown(GhostLinesPlugin.GetBinding("pip")))
             {
                 if (!pipEnabled)
@@ -333,6 +337,7 @@ namespace LiftoffGhostLines
 
         private void UpdateReplayFrame()
         {
+            MatchDronesByIdentityWhilePending();
             HandleFrameStepInput();
 
             if (bindingListeningFor == null && Time.frameCount != bindingCaptureSuppressFrame)
@@ -383,10 +388,25 @@ namespace LiftoffGhostLines
                 if (ghostDroneSearchTimer >= GHOST_MATCH_RETRY_INTERVAL)
                 {
                     ghostDroneSearchTimer = 0f;
-                    perfSw.Restart();
-                    MatchGhostDrones();
-                    perfMatchMs += (float)perfSw.Elapsed.TotalMilliseconds;
-                    ghostMatchAttempts++;
+                    // After a pass that found drones too close to tell apart, wait
+                    // for the replay to move (paused, nothing would change and the
+                    // scene scan isn't free). Such passes don't use up an attempt,
+                    // so a long pause can't stop matching for good.
+                    float matchRt;
+                    bool haveRt = TryGetReplayTime(out matchRt);
+                    bool unchanged = haveRt && !float.IsNaN(ghostMatchDeferredTime) &&
+                        Mathf.Abs(matchRt - ghostMatchDeferredTime) < 0.05f;
+                    if (unchanged)
+                        MatchGhostDronesByIdentity();
+                    else
+                    {
+                        perfSw.Restart();
+                        bool deferred = MatchGhostDrones();
+                        perfMatchMs += (float)perfSw.Elapsed.TotalMilliseconds;
+                        ghostMatchDeferredTime = deferred && haveRt ? matchRt : float.NaN;
+                        if (!deferred || !haveRt)
+                            ghostMatchAttempts++;
+                    }
                 }
             }
 
@@ -483,21 +503,12 @@ namespace LiftoffGhostLines
                     spectatedEntry = FindEntryForNativeRoot(switchedRoot);
                     if (spectatedEntry == null)
                     {
+                        // Left null when two pilots are too close to tell apart;
+                        // the camera pass retries every frame.
                         float rt;
-                        float bestDist = float.MaxValue;
                         Vector3 refPos = switchedRoot != null ? switchedRoot.position : orbitTarget.position;
                         if (TryGetReplayTime(out rt))
-                        {
-                            foreach (var e in GhostLinesPlugin.entries)
-                            {
-                                Vector3 dp; Quaternion dr;
-                                if (TryGetDroneTransformUnshifted(e, rt, out dp, out dr))
-                                {
-                                    float d = Vector3.Distance(dp, refPos);
-                                    if (d < bestDist) { bestDist = d; spectatedEntry = e; }
-                                }
-                            }
-                        }
+                            spectatedEntry = FindClearEntryNear(refPos, rt, true);
                     }
                     InitializeDefaultReferenceEntry();
                     UpdateDroneMarkers();
@@ -601,8 +612,9 @@ namespace LiftoffGhostLines
                     }
                 }
 
-                // Right-click down -> start orbit
-                if (Input.GetMouseButtonDown(1))
+                // Right-click down -> start orbit (not on the sector window,
+                // where it opens the sector menu)
+                if (Input.GetMouseButtonDown(1) && !IsMouseOverSectorWindow())
                 {
                     bool startingFromNative = !customCameraActive;
                     int nativeMode = startingFromNative ? GetCurrentNativeCameraMode() : 0;

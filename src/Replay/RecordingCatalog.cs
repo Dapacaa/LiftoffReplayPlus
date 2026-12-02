@@ -24,6 +24,7 @@ namespace LiftoffGhostLines
             public object obj;
             public System.Reflection.FieldInfo profileField;
             public System.Reflection.FieldInfo colorField;
+            public System.Reflection.FieldInfo droneConfigField;
         }
 
         // Owners found in the current replay race, by recording. Only hits are
@@ -51,24 +52,19 @@ namespace LiftoffGhostLines
             RecordedPlayerOwner owner = FindRecordedPlayerOwner(recording);
             if (owner == null)
                 return null;
+            GhostPlayerProfile profile = null;
+            Color? ghostColor = null;
+            DroneConfiguration liveConfig = null;
+            try { profile = owner.profileField.GetValue(owner.obj) as GhostPlayerProfile; } catch { }
             if (owner.colorField != null)
             {
-                try
-                {
-                    Color c = (Color)owner.colorField.GetValue(owner.obj);
-                    if (c.a > 0.01f && (c.r > 0.01f || c.g > 0.01f || c.b > 0.01f))
-                        return c;
-                }
-                catch { }
+                try { ghostColor = (Color)owner.colorField.GetValue(owner.obj); } catch { }
             }
-            try
+            if (owner.droneConfigField != null)
             {
-                var profile = owner.profileField.GetValue(owner.obj) as GhostPlayerProfile;
-                if (profile != null)
-                    return profile.Color;
+                try { liveConfig = owner.droneConfigField.GetValue(owner.obj) as DroneConfiguration; } catch { }
             }
-            catch { }
-            return null;
+            return GhostLinesPlugin.PilotColorFor(profile, liveConfig, ghostColor);
         }
 
         private RecordedPlayerOwner FindRecordedPlayerOwner(object recording)
@@ -120,6 +116,7 @@ namespace LiftoffGhostLines
             System.Reflection.FieldInfo profileField = null;
             System.Reflection.FieldInfo recordingField = null;
             System.Reflection.FieldInfo colorField = null;
+            System.Reflection.FieldInfo droneConfigField = null;
             for (int i = 0; i < fields.Length; i++)
             {
                 Type ft = fields[i].FieldType;
@@ -129,6 +126,8 @@ namespace LiftoffGhostLines
                     recordingField = fields[i];
                 else if (ft == typeof(Color))
                     colorField = fields[i];
+                else if (ft == typeof(DroneConfiguration))
+                    droneConfigField = fields[i];
             }
 
             if (profileField != null && recordingField != null)
@@ -136,7 +135,7 @@ namespace LiftoffGhostLines
                 object linked = null;
                 try { linked = recordingField.GetValue(obj); } catch { }
                 if (object.ReferenceEquals(linked, recording))
-                    return new RecordedPlayerOwner { obj = obj, profileField = profileField, colorField = colorField };
+                    return new RecordedPlayerOwner { obj = obj, profileField = profileField, colorField = colorField, droneConfigField = droneConfigField };
             }
 
             for (int i = 0; i < fields.Length; i++)

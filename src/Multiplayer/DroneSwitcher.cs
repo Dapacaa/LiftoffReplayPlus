@@ -584,11 +584,13 @@ namespace LiftoffGhostLines
         {
             GhostLinesPlugin.allowOwnDroneReset = true;
             ownDroneResetRelockNative = false;
-            if (!nativeDroneResetLocked || flightManagerInstance == null)
+            if (!nativeDroneResetLocked || nativeDroneResetClaim == null || flightManagerInstance == null)
                 return;
             try
             {
-                flightManagerInstance.UnlockDroneReset(nativeDroneResetLockToken);
+                System.IDisposable claim = nativeDroneResetClaim;
+                nativeDroneResetClaim = null;
+                claim.Dispose();
                 ownDroneResetRelockNative = true;
             }
             catch (System.Exception ex)
@@ -606,7 +608,7 @@ namespace LiftoffGhostLines
             try
             {
                 if (flightManagerInstance != null)
-                    flightManagerInstance.LockDroneReset(nativeDroneResetLockToken);
+                    nativeDroneResetClaim = DroneResetLock.Acquire(flightManagerInstance, nativeDroneResetLockToken);
                 else
                     nativeDroneResetLocked = false;
             }

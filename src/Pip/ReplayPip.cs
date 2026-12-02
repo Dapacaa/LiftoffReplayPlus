@@ -911,6 +911,24 @@ namespace LiftoffGhostLines
         private readonly Dictionary<string, string> fitNameCache = new Dictionary<string, string>();
         private bool fitNameCacheDarkMode = false;
 
+        // The pilot's name in a PiP window's corner (replay and multiplayer) while
+        // its header is hidden, in the pilot's colour. Very dark colours are
+        // lifted toward white so the name stays readable over the shadow.
+        private void DrawPipNamePlate(Rect panel, string name, Color pilotColor, float alpha)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Color c = pilotColor;
+            float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+            if (lum < 0.45f)
+                c = Color.Lerp(c, Color.white, (0.45f - lum) / 0.45f * 0.6f);
+            c.a = alpha;
+            GUI.color = new Color(0f, 0f, 0f, alpha);
+            GUI.Label(new Rect(panel.x + 7f, panel.y + 5f, panel.width - 4f, 14f), name, settingsSmallStyle);
+            GUI.color = c;
+            GUI.Label(new Rect(panel.x + 6f, panel.y + 4f, panel.width - 4f, 14f), name, settingsSmallStyle);
+        }
+
         private void DrawPiPWindows()
         {
             if (pipWindows.Count == 0)
@@ -1320,6 +1338,11 @@ namespace LiftoffGhostLines
                         }
                     }
                 }
+
+                // Pilot name in the corner while the header is hidden, as in the
+                // multiplayer PiP windows.
+                if (!chromeVisible)
+                    DrawPipNamePlate(panel, GetPilotLabel(w.entry, GhostLinesPlugin.entries.IndexOf(w.entry)), w.entry.color, alpha);
 
                 if (chromeVisible)
                 {

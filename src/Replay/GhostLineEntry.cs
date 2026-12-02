@@ -34,12 +34,20 @@ namespace LiftoffGhostLines
         public TextMesh markerText;
         public MeshRenderer markerRendererCache;
         public Color lastMarkerColor = new Color(-1f, -1f, -1f, -1f);
+        // The points the race line actually draws (smoothed or raw) and the
+        // recording time at each one, for the mouse-hover readout.
+        public Vector3[] drawnLinePositions;
+        public float[] drawnLineTimes;
         public Vector3[] originalPositions;
         public Quaternion[] originalRotations;
         public Vector4[] originalInputs;
+        // Official recording timestamps (lap start/finish and gate splits).
         public float[] stateTimes;
-        // Pose-only copy of the states on the regular 0.1 s recording grid (see
-        // GhostLinesPlugin.BuildPoseSamples). Other features keep the full arrays.
+        // The time each recorded position belongs to: equal to stateTimes except
+        // for gate states, whose position is from the next 10 ms physics tick
+        // (see GhostLinesPlugin.ComputePositionTimes).
+        public float[] positionTimes;
+        // Pose knots: every state at its position time (see BuildPoseSamples).
         public float[] poseTimes;
         public Vector3[] posePositions;
         public Quaternion[] poseRotations;
@@ -65,12 +73,8 @@ namespace LiftoffGhostLines
         public int replayResolveTries = 0;
         public string lastShownDeltaText = "";
         public float lastDeltaShownValue = float.NaN;
-        public float lastDeltaRawValue = float.NaN;
-        public float lastDeltaUpdateTime = -1f;
-        public float lastDeltaReplayTime = float.NaN;
-        public float lastRefMatchDist = float.NaN;
-        public float lastRefMatchReplayTime = float.NaN;
-        public float lastRefDistNow = float.NaN;
+        // The reference pilot the shown delta text was measured against.
+        public GhostLineEntry deltaShownRef;
         public bool deltaDisplayVisible = true;
         public static int entriesEpoch;
     }

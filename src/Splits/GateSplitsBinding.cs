@@ -58,9 +58,6 @@ namespace LiftoffGhostLines
         private static Delegate gateHandler;
         private static System.Type participantType;
         private static System.Reflection.EventInfo gateEvent;
-        private static System.Reflection.PropertyInfo lapTimerProperty;
-        private static System.Reflection.PropertyInfo lapTimerValueProperty;
-        private static System.Reflection.MethodInfo timerToFloat;
         private static System.Reflection.PropertyInfo raceAccessorProperty;
         private static System.Reflection.PropertyInfo raceMemberProperty;
         private static System.Reflection.PropertyInfo raceNameProperty;
@@ -137,80 +134,124 @@ namespace LiftoffGhostLines
             return found != null;
         }
 
-        // The timer is the participant property whose type exposes an ObscuredFloat
-        // (or, failing that, a plain float) that converts to float.
+        // A participant timer: a property whose type exposes an ObscuredFloat (or,
+        // failing that, a plain float) that converts to float.
+        private sealed class TimerCandidate
+        {
+            public System.Reflection.PropertyInfo timer;
+            public System.Reflection.PropertyInfo value;
+            public System.Reflection.MethodInfo toFloat;
+            public bool obscured;
+            public System.Func<object, float> fast;
+        }
+
+        private static readonly List<TimerCandidate> lapTimers = new List<TimerCandidate>();
+
+        // 1.x declared the lap timer on the participant interface itself. 2.0 moved
+        // it to an inherited interface next to the race timer, both of the same
+        // timer type (the lap timer is reset at every lap, the race timer is not).
+        // Every candidate is kept and GetLapTime reads the smallest, since a lap
+        // can never take longer than the race it is part of.
         private static bool FindLapTimer()
         {
-            System.Reflection.PropertyInfo[] props = participantType.GetProperties(
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.DeclaredOnly);
-            for (int i = 0; i < props.Length; i++)
+            lapTimers.Clear();
+            var owners = new List<System.Type> { participantType };
+            try { owners.AddRange(participantType.GetInterfaces()); } catch { }
+            for (int oi = 0; oi < owners.Count; oi++)
             {
-                System.Reflection.PropertyInfo p = props[i];
-                if (!p.CanRead || p.GetIndexParameters().Length != 0)
-                    continue;
-                System.Type holder = p.PropertyType;
-                if (holder == null || holder.IsPrimitive || holder == typeof(string))
-                    continue;
-                System.Reflection.PropertyInfo valueProp = null;
-                System.Reflection.PropertyInfo floatFallback = null;
+                System.Reflection.PropertyInfo[] props;
                 try
                 {
-                    System.Reflection.PropertyInfo[] inner = holder.GetProperties(
-                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                    for (int k = 0; k < inner.Length; k++)
-                    {
-                        if (!inner[k].CanRead || inner[k].GetIndexParameters().Length != 0)
-                            continue;
-                        System.Type it;
-                        try { it = inner[k].PropertyType; } catch { continue; }
-                        if (it == null)
-                            continue;
-                        if (it.Name == "ObscuredFloat")
-                        {
-                            valueProp = inner[k];
-                            break;
-                        }
-                        if (it == typeof(float) && floatFallback == null)
-                            floatFallback = inner[k];
-                    }
+                    props = owners[oi].GetProperties(
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance |
+                        System.Reflection.BindingFlags.DeclaredOnly);
                 }
                 catch { continue; }
-                if (valueProp == null)
-                    valueProp = floatFallback;
-                if (valueProp == null)
-                    continue;
-                System.Reflection.MethodInfo toFloat = null;
-                if (valueProp.PropertyType != typeof(float))
+                for (int i = 0; i < props.Length; i++)
                 {
-                    try
+                    TimerCandidate c = TryTimerCandidate(props[i]);
+                    if (c != null)
+                        lapTimers.Add(c);
+                }
+            }
+            // A real timer is ObscuredFloat-backed; plain float properties on other
+            // holder types (the drone, the race tracker) are only a last resort.
+            bool anyObscured = false;
+            for (int i = 0; i < lapTimers.Count; i++)
+                anyObscured |= lapTimers[i].obscured;
+            if (anyObscured)
+                lapTimers.RemoveAll(c => !c.obscured);
+            else if (lapTimers.Count > 1)
+                lapTimers.RemoveRange(1, lapTimers.Count - 1);
+            if (lapTimers.Count == 0)
+                return false;
+            if (ModLog.DebugEnabled) GhostLinesPlugin.LogGateSplitsMessage("[GhostLines] gate-splits timer candidates=" + lapTimers.Count);
+            return true;
+        }
+
+        private static TimerCandidate TryTimerCandidate(System.Reflection.PropertyInfo p)
+        {
+            if (p == null || !p.CanRead || p.GetIndexParameters().Length != 0)
+                return null;
+            System.Type holder;
+            try { holder = p.PropertyType; } catch { return null; }
+            if (holder == null || holder.IsPrimitive || holder == typeof(string) || holder.IsInterface)
+                return null;
+            System.Reflection.PropertyInfo valueProp = null;
+            System.Reflection.PropertyInfo floatFallback = null;
+            try
+            {
+                System.Reflection.PropertyInfo[] inner = holder.GetProperties(
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                for (int k = 0; k < inner.Length; k++)
+                {
+                    if (!inner[k].CanRead || inner[k].GetIndexParameters().Length != 0)
+                        continue;
+                    System.Type it;
+                    try { it = inner[k].PropertyType; } catch { continue; }
+                    if (it == null)
+                        continue;
+                    if (it.Name == "ObscuredFloat")
                     {
-                        System.Reflection.MethodInfo[] methods = valueProp.PropertyType.GetMethods(
-                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-                        for (int mi = 0; mi < methods.Length; mi++)
+                        valueProp = inner[k];
+                        break;
+                    }
+                    if (it == typeof(float) && floatFallback == null)
+                        floatFallback = inner[k];
+                }
+            }
+            catch { return null; }
+            bool obscured = valueProp != null;
+            if (valueProp == null)
+                valueProp = floatFallback;
+            if (valueProp == null)
+                return null;
+            System.Reflection.MethodInfo toFloat = null;
+            if (valueProp.PropertyType != typeof(float))
+            {
+                try
+                {
+                    System.Reflection.MethodInfo[] methods = valueProp.PropertyType.GetMethods(
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    for (int mi = 0; mi < methods.Length; mi++)
+                    {
+                        if ((methods[mi].Name == "op_Implicit" || methods[mi].Name == "op_Explicit") &&
+                            methods[mi].ReturnType == typeof(float))
                         {
-                            if ((methods[mi].Name == "op_Implicit" || methods[mi].Name == "op_Explicit") &&
-                                methods[mi].ReturnType == typeof(float))
+                            System.Reflection.ParameterInfo[] ps = methods[mi].GetParameters();
+                            if (ps.Length == 1 && ps[0].ParameterType == valueProp.PropertyType)
                             {
-                                System.Reflection.ParameterInfo[] ps = methods[mi].GetParameters();
-                                if (ps.Length == 1 && ps[0].ParameterType == valueProp.PropertyType)
-                                {
-                                    toFloat = methods[mi];
-                                    break;
-                                }
+                                toFloat = methods[mi];
+                                break;
                             }
                         }
                     }
-                    catch { }
-                    if (toFloat == null)
-                        continue;
                 }
-                lapTimerProperty = p;
-                lapTimerValueProperty = valueProp;
-                timerToFloat = toFloat;
-                return true;
+                catch { }
+                if (toFloat == null)
+                    return null;
             }
-            return false;
+            return new TimerCandidate { timer = p, value = valueProp, toFloat = toFloat, obscured = obscured };
         }
 
         // The local HUD owns a settable property of the participant type. Prefer a
@@ -278,7 +319,7 @@ namespace LiftoffGhostLines
                     System.Reflection.BindingFlags.DeclaredOnly);
                 for (int i = 0; i < props.Length; i++)
                 {
-                    if (props[i] == lapTimerProperty || !props[i].CanRead)
+                    if (IsTimerProperty(props[i]) || !props[i].CanRead)
                         continue;
                     System.Type holder = props[i].PropertyType;
                     if (holder == null || holder.IsPrimitive || holder == typeof(string))
@@ -395,67 +436,97 @@ namespace LiftoffGhostLines
             return IsAlive(activePlayer) ? GetLapTime(activePlayer) : -1f;
         }
 
+        private static bool IsTimerProperty(System.Reflection.PropertyInfo p)
+        {
+            for (int i = 0; i < lapTimers.Count; i++)
+            {
+                if (lapTimers[i].timer == p)
+                    return true;
+            }
+            return false;
+        }
+
         // Per-frame reflection (two PropertyInfo.GetValue calls plus a boxing
         // op_Implicit.Invoke) was the one recurring cost in the gate-splits tick.
-        // Compile the same chain to an IL delegate once; fall back to reflection
-        // if the delegate build fails for an unexpected shape.
-        private static System.Func<object, float> lapTimeFast;
-
+        // The same chain is compiled to an IL delegate once per timer; a candidate
+        // whose delegate build fails reads through reflection instead.
         private static void BuildLapTimeAccessor()
         {
-            lapTimeFast = null;
+            for (int i = 0; i < lapTimers.Count; i++)
+                lapTimers[i].fast = BuildTimerReader(lapTimers[i]);
+        }
+
+        private static System.Func<object, float> BuildTimerReader(TimerCandidate c)
+        {
             try
             {
-                if (lapTimerProperty == null || lapTimerValueProperty == null)
-                    return;
-                System.Type holder = lapTimerProperty.PropertyType;
-                System.Type valueType = lapTimerValueProperty.PropertyType;
-                System.Reflection.MethodInfo getTimer = lapTimerProperty.GetGetMethod(true);
-                System.Reflection.MethodInfo getTimerValue = lapTimerValueProperty.GetGetMethod(true);
-                if (getTimer == null || getTimerValue == null)
-                    return;
+                System.Type holder = c.timer.PropertyType;
+                System.Type valueType = c.value.PropertyType;
+                System.Reflection.MethodInfo getTimer = c.timer.GetGetMethod(true);
+                System.Reflection.MethodInfo getTimerValue = c.value.GetGetMethod(true);
+                if (getTimer == null || getTimerValue == null || holder.IsValueType)
+                    return null;
                 var thunk = new System.Reflection.Emit.DynamicMethod(
                     "GhLapTimeRead", typeof(float), new System.Type[] { typeof(object) },
                     typeof(GateSplitsBinding), true);
                 System.Reflection.Emit.ILGenerator il = thunk.GetILGenerator();
+                System.Reflection.Emit.Label notNull = il.DefineLabel();
                 il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
-                il.Emit(holder.IsValueType ? System.Reflection.Emit.OpCodes.Call
-                    : System.Reflection.Emit.OpCodes.Callvirt, getTimer);
-                il.Emit(holder.IsValueType ? System.Reflection.Emit.OpCodes.Call
-                    : System.Reflection.Emit.OpCodes.Callvirt, getTimerValue);
-                if (valueType != typeof(float))
-                    il.Emit(System.Reflection.Emit.OpCodes.Call, timerToFloat);
+                il.Emit(System.Reflection.Emit.OpCodes.Callvirt, getTimer);
+                // A timer that doesn't exist yet reads as -1 instead of throwing.
+                il.Emit(System.Reflection.Emit.OpCodes.Dup);
+                il.Emit(System.Reflection.Emit.OpCodes.Brtrue_S, notNull);
+                il.Emit(System.Reflection.Emit.OpCodes.Pop);
+                il.Emit(System.Reflection.Emit.OpCodes.Ldc_R4, -1f);
                 il.Emit(System.Reflection.Emit.OpCodes.Ret);
-                lapTimeFast = (System.Func<object, float>)thunk.CreateDelegate(typeof(System.Func<object, float>));
+                il.MarkLabel(notNull);
+                il.Emit(System.Reflection.Emit.OpCodes.Callvirt, getTimerValue);
+                if (valueType != typeof(float))
+                    il.Emit(System.Reflection.Emit.OpCodes.Call, c.toFloat);
+                il.Emit(System.Reflection.Emit.OpCodes.Ret);
+                return (System.Func<object, float>)thunk.CreateDelegate(typeof(System.Func<object, float>));
             }
             catch
             {
-                lapTimeFast = null;
+                return null;
             }
         }
 
-        private static float GetLapTime(object player)
+        private static float ReadTimer(TimerCandidate c, object player)
         {
-            if (lapTimeFast != null)
+            if (c.fast != null)
             {
-                try { return lapTimeFast(player); }
+                try { return c.fast(player); }
                 catch { return -1f; }
             }
             try
             {
-                object timer = lapTimerProperty.GetValue(player, null);
+                object timer = c.timer.GetValue(player, null);
                 if (timer == null)
                     return -1f;
-                object raw = lapTimerValueProperty.GetValue(timer, null);
+                object raw = c.value.GetValue(timer, null);
                 if (raw == null)
                     return -1f;
                 if (raw is float)
                     return (float)raw;
-                if (timerToFloat == null)
+                if (c.toFloat == null)
                     return -1f;
-                return (float)timerToFloat.Invoke(null, new object[] { raw });
+                return (float)c.toFloat.Invoke(null, new object[] { raw });
             }
             catch { return -1f; }
+        }
+
+        // The smallest running timer is the lap timer (see FindLapTimer).
+        private static float GetLapTime(object player)
+        {
+            float best = -1f;
+            for (int i = 0; i < lapTimers.Count; i++)
+            {
+                float v = ReadTimer(lapTimers[i], player);
+                if (v >= 0f && (best < 0f || v < best))
+                    best = v;
+            }
+            return best;
         }
 
         private static object CurrentRace()

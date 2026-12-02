@@ -189,6 +189,7 @@ namespace LiftoffGhostLines
                 ghostDroneMap.Remove(entry);
             }
             ghostCamMountMap.Remove(entry);
+            ForgetDeltaAlignment(entry);
             ghostSmoothedPos.Remove(entry);
             ghostSmoothedRot.Remove(entry);
             framePoses.Remove(entry);
@@ -227,6 +228,7 @@ namespace LiftoffGhostLines
                 DestroyActiveEntry(entry);
             GhostLinesPlugin.entries.Clear();
             GhostLineEntry.entriesEpoch++;
+            ClearDeltaAlignments();
             ghostDroneMap.Clear();
             ghostSmoothedPos.Clear();
             ghostSmoothedRot.Clear();
@@ -238,6 +240,9 @@ namespace LiftoffGhostLines
             referenceAutoInitialized = false;
             ghostDroneSearchTimer = 0f;
             ghostMatchAttempts = 0;
+            ghostMatchDeferredTime = float.NaN;
+            nextIdentityMatchTime = 0f;
+            identityMatchPasses = 0;
             ghostDronePosValid = false;
         }
 
@@ -770,14 +775,18 @@ namespace LiftoffGhostLines
                 {
                     try
                     {
-                        flightManagerInstance.LockDroneReset(nativeDroneResetLockToken);
+                        nativeDroneResetClaim = DroneResetLock.Acquire(flightManagerInstance, nativeDroneResetLockToken);
                         nativeDroneResetLocked = true;
                         if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] drone reset locked poller=" + GetInstanceID() +
                             " replay=" + replayReady + " freecam=" + mpFreeCamActive);
                     }
                     catch (System.Exception lockEx)
                     {
-                        if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] RPLY lock EX " + lockEx);
+                        // Don't retry every frame; the Harmony reset gate still holds
+                        // the drone, and the next scene/replay starts over.
+                        nativeDroneResetLocked = true;
+                        nativeDroneResetClaim = null;
+                        ModLog.LogWarning("[GhostLines] RPLY drone reset lock failed: " + lockEx.GetType().Name + ": " + lockEx.Message);
                     }
                 }
             }
@@ -785,7 +794,10 @@ namespace LiftoffGhostLines
             {
                 // Unity-null once the scene destroyed it.
                 if (flightManagerInstance == null)
+                {
                     nativeDroneResetLocked = false;
+                    nativeDroneResetClaim = null;
+                }
             }
 
             if (replayReady || mpFreeCamActive)
@@ -859,11 +871,16 @@ namespace LiftoffGhostLines
             nextNativeWarningsResolve = 0f;
             nativeWarningsResolveMisses = 0;
             nextFlightManagerScanAt = 0f;
-            if (nativeDroneResetLocked && flightManagerInstance != null)
+            if (nativeDroneResetClaim != null)
             {
                 try
                 {
-                    flightManagerInstance.UnlockDroneReset(nativeDroneResetLockToken);
+                    // Released even if the FlightManager is already gone: the 2.0
+                    // claim only drops its registry entry (the 1.x wrapper skips a
+                    // destroyed FlightManager itself).
+                    System.IDisposable claim = nativeDroneResetClaim;
+                    nativeDroneResetClaim = null;
+                    claim.Dispose();
                     if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] drone reset unlocked");
                 }
                 catch (System.Exception unlockEx)

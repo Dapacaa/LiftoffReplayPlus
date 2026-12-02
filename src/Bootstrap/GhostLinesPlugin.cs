@@ -18,7 +18,7 @@ namespace LiftoffGhostLines
     {
         public const string PluginGuid = "com.dapa.liftoff.replayplus";
         public const string PluginName = "Liftoff Replay Plus";
-        public const string PluginVersion = "1.5.1";
+        public const string PluginVersion = "1.6.0";
 
         public static List<GhostLineEntry> entries = new List<GhostLineEntry>();
         internal static List<GhostLineEntry> recordingCandidates = new List<GhostLineEntry>();
@@ -81,7 +81,7 @@ namespace LiftoffGhostLines
         internal static readonly string[] BindingIds =
         {
             "playpause", "restart", "xray", "smooth", "rewind", "ff", "nametags",
-            "alllines", "linesthrough", "delta", "heatmap", "loop", "graph", "livegraph", "holdzoom",
+            "alllines", "linesthrough", "delta", "heatmap", "loop", "graph", "livegraph", "sectors", "holdzoom",
             "camreset", "freecamforward", "freecamback", "freecamleft", "freecamright",
             "specpilot1", "specpilot2", "specpilot3", "specpilot4", "specpilot5",
             "pip", "mpfreecam", "mpmenu"
@@ -118,6 +118,7 @@ namespace LiftoffGhostLines
                 case "heatmap": return "Toggle Speed Heatmap";
                 case "loop": return "Toggle Loop Replay";
                 case "graph": return "Toggle Stick Graph";
+                case "sectors": return "Toggle Splits Window";
                 case "livegraph": return "Toggle Live Input Graph";
                 case "holdzoom": return "Toggle Zoom Focus";
                 case "camreset": return "Reset Camera";
@@ -155,6 +156,7 @@ namespace LiftoffGhostLines
                 case "loop": return KeyCode.Slash;
                 case "graph": return KeyCode.G;
                 case "livegraph": return KeyCode.None;
+                case "sectors": return KeyCode.None;
                 case "holdzoom": return KeyCode.Z;
                 case "camreset": return KeyCode.V;
                 case "freecamforward": return KeyCode.W;
@@ -344,6 +346,16 @@ namespace LiftoffGhostLines
                 "Saved settings panel horizontal position as a normalized screen coordinate.");
             settingsPanelPositionYConfig = Config.Bind("Preferences", "Settings Panel Position Y", 0.4f,
                 "Saved settings panel vertical position as a normalized screen coordinate.");
+            splitsWindowCustomizedConfig = Config.Bind("Preferences", "Splits Window Position Customized", false,
+                "Whether the splits window has a saved position and size (otherwise it opens bottom-left).");
+            splitsWindowXConfig = Config.Bind("Preferences", "Splits Window Position X", 0f,
+                "Saved splits window left edge as a normalized screen coordinate.");
+            splitsWindowYConfig = Config.Bind("Preferences", "Splits Window Position Y", 0f,
+                "Saved splits window top edge as a normalized screen coordinate.");
+            splitsWindowWidthConfig = Config.Bind("Preferences", "Splits Window Width", 710f,
+                "Saved splits window width in pixels.");
+            splitsWindowHeightConfig = Config.Bind("Preferences", "Splits Window Height", 165f,
+                "Saved splits window height in pixels (it refits to the number of pilots when opened).");
             pipEnabledConfig = Config.Bind("Preferences", "Picture in Picture Enabled", false,
                 "Show picture-in-picture FPV windows for replay pilots during replay.");
             pipRefreshHzConfig = Config.Bind("Preferences", "Picture in Picture Refresh Rate", 30,
@@ -1433,163 +1445,123 @@ namespace LiftoffGhostLines
             if (ModLog.DebugEnabled) Debug.Log($"[GhostLines] Replay recording candidate accepted: {entry.pilotName}");
         }
 
-        // The recorder stores a state every 0.1 s on the physics tick, but some
-        // states are added off that grid (read from the Transform at frame time,
-        // e.g. around gate events). Two states a few ms apart whose positions
-        // disagree turn into a huge apparent speed inside the pose spline and make
-        // the drone hitch there. Ghost poses use only the regular grid: a state is
-        // kept when it is at least half a grid step after the last kept one.
-        private const float POSE_MIN_SAMPLE_GAP = 0.05f;
+        // How the game records a pilot (verified on real recordings):
+        //  - Grid states, one every 0.1 s, written in FixedUpdate and stamped with
+        //    the physics tick time (a multiple of 0.01 s). Position and time match.
+        //  - Gate states, written from the frame update at every valid gate pass.
+        //    The timestamp is the frame time, i.e. the official split, but the
+        //    position is the physics state after the last 10 ms tick, so it
+        //    belongs to that next tick: 0-10 ms after the timestamp. A gate state
+        //    takes the next grid slot (the grid skips one 0.1 s step).
+        // positionTimes holds the time each recorded position belongs to: the
+        // timestamp for grid states, the next physics tick for gate states.
+        // stateTimes keeps the official timestamps (lap start/finish, splits).
+        // Faster than any drone flies: a respawn/reset jump, not flight.
+        private const float POSE_TELEPORT_SPEED = 150f;
+        private const double RECORD_GRID_STEP = 0.1;
+        private const double PHYSICS_TICK = 0.01;
+
+        internal static float[] ComputePositionTimes(float[] t, out int gateStates)
+        {
+            gateStates = 0;
+            int n = t == null ? 0 : t.Length;
+            float[] pt = new float[n];
+            if (n == 0)
+                return pt;
+            System.Array.Copy(t, pt, n);
+            if (n < 3)
+                return pt;
+            double grid = t[0];
+            for (int i = 1; i < n; i++)
+            {
+                double tol = GridTolerance(t[i]);
+                if (IsOnGridCadence(t[i] - grid, tol))
+                {
+                    grid = t[i];
+                    continue;
+                }
+                // The recorder restarted its 0.1 s clock (a pause or reset): the
+                // following state continues the cadence from this one, not from
+                // the old grid.
+                if (i + 1 < n && IsOnGridCadence(t[i + 1] - (double)t[i], tol) &&
+                    !IsOnGridCadence(t[i + 1] - grid, tol))
+                {
+                    grid = t[i];
+                    continue;
+                }
+                double since = t[i] - grid;
+                if (since < -tol)
+                    continue;
+                double tick = grid + PHYSICS_TICK * (System.Math.Floor(since / PHYSICS_TICK + 1e-4) + 1.0);
+                double next = i + 1 < n ? t[i + 1] : double.PositiveInfinity;
+                double prev = pt[i - 1];
+                if (tick <= prev + 0.0005 || tick >= next - 0.0005 || tick - t[i] > PHYSICS_TICK + tol)
+                    continue;
+                pt[i] = (float)tick;
+                gateStates++;
+            }
+            return pt;
+        }
+
+        private static bool IsOnGridCadence(double gap, double tol)
+        {
+            double steps = System.Math.Round(gap / RECORD_GRID_STEP);
+            return steps >= 1.0 && System.Math.Abs(gap - steps * RECORD_GRID_STEP) < tol;
+        }
+
+        // Timestamps are float game time: late in a long session they are only
+        // good to about one float step, so the cadence test widens with it.
+        private static double GridTolerance(float time)
+        {
+            double a = System.Math.Abs((double)time);
+            double ulp = a < 1.0 ? 1.2e-7 : System.Math.Pow(2.0, System.Math.Floor(System.Math.Log(a, 2.0)) - 23.0);
+            return 0.0012 + 1.5 * ulp;
+        }
 
         internal static void BuildPoseSamples(GhostLineEntry entry)
         {
             float[] t = entry.stateTimes;
             int n = t.Length;
+            int gateStates;
+            entry.positionTimes = ComputePositionTimes(t, out gateStates);
+            float[] pt = entry.positionTimes;
             var times = new List<float>(n);
             var pos = new List<Vector3>(n);
             var rot = new List<Quaternion>(n);
-            int close = 0;
-            float minGap = float.MaxValue;
+            int skipped = 0;
             for (int i = 0; i < n; i++)
             {
-                if (i > 0)
+                // Knots must strictly increase; only duplicated states collide.
+                if (times.Count > 0 && pt[i] <= times[times.Count - 1] + 0.0005f)
                 {
-                    float gap = t[i] - t[i - 1];
-                    if (gap < minGap) minGap = gap;
-                    if (gap < POSE_MIN_SAMPLE_GAP) close++;
-                }
-                if (times.Count > 0 && t[i] - times[times.Count - 1] < POSE_MIN_SAMPLE_GAP)
-                {
-                    // Keep the final state so the pose still ends where the recording ends.
+                    skipped++;
                     if (i == n - 1 && times.Count > 1)
                     {
-                        times[times.Count - 1] = t[i];
+                        times[times.Count - 1] = pt[i];
                         pos[pos.Count - 1] = entry.originalPositions[i];
                         rot[rot.Count - 1] = entry.originalRotations[i];
                     }
                     continue;
                 }
-                times.Add(t[i]);
+                times.Add(pt[i]);
                 pos.Add(entry.originalPositions[i]);
                 rot.Add(entry.originalRotations[i]);
             }
             entry.poseTimes = times.ToArray();
             entry.posePositions = pos.ToArray();
             entry.poseRotations = rot.ToArray();
-            float rmsMs, maxMs;
-            int retimed = RetimePoseSamples(entry.poseTimes, entry.posePositions, out rmsMs, out maxMs);
             if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] pose samples " + entry.pilotName + ": states=" + n +
-                " offGrid(<" + POSE_MIN_SAMPLE_GAP.ToString("F2") + "s)=" + close +
-                " minGap=" + (minGap == float.MaxValue ? "n/a" : (minGap * 1000f).ToString("F1") + "ms") +
-                " kept=" + entry.poseTimes.Length +
-                " retimed=" + retimed + " adjRms=" + rmsMs.ToString("F2") + "ms adjMax=" + maxMs.ToString("F2") + "ms");
+                " gateStates=" + gateStates + " skipped=" + skipped + " kept=" + entry.poseTimes.Length);
         }
 
-        // A recorded position can belong to a slightly different moment than its
-        // timestamp (the drone sim updates the body on its own schedule, the
-        // recorder samples on the 0.1 s physics grid). That timing noise shows up
-        // as small, irregular speed surges along the path. Positions and rotations
-        // stay exactly as recorded; only the knot times are re-estimated so that
-        // distance-along-path is a smooth function of time: a local quadratic fit
-        // of distance vs time (7 samples, ~0.6 s) gives a smoothed distance curve,
-        // and each sample gets the time at which that curve reaches its own
-        // distance. Corrections are capped, stop at teleports and skip hovering.
-        private const float POSE_RETIME_MAX_ADJUST = 0.03f;
-        private const float POSE_TELEPORT_SPEED = 150f;
-
-        private static int RetimePoseSamples(float[] t, Vector3[] p, out float rmsMs, out float maxMs)
+        // The state the race starts at, by the game's own rule: older recordings
+        // and leaderboard laps start with a 0 (pre-roll) entry, newer local ones
+        // list only the real lap starts ([9, 167, 328]). -1 when there is none.
+        internal static int RaceStartIndex(System.Collections.Generic.IList<int> lapIndices)
         {
-            rmsMs = 0f;
-            maxMs = 0f;
-            int n = t.Length;
-            if (n < 7)
-                return 0;
-            // Arc length, with teleport segments splitting the path into groups.
-            float[] d = new float[n];
-            int[] group = new int[n];
-            for (int i = 1; i < n; i++)
-            {
-                float h = t[i] - t[i - 1];
-                float seg = Vector3.Distance(p[i], p[i - 1]);
-                bool teleport = h <= 0.0001f || seg > POSE_TELEPORT_SPEED * h;
-                group[i] = teleport ? group[i - 1] + 1 : group[i - 1];
-                d[i] = d[i - 1] + (teleport ? 0f : seg);
-            }
-            // Smoothed distance at each original time (local quadratic least squares).
-            float[] ds = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                double s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0;
-                int count = 0;
-                for (int j = i - 3; j <= i + 3; j++)
-                {
-                    if (j < 0 || j >= n || group[j] != group[i])
-                        continue;
-                    double x = t[j] - t[i];
-                    double x2 = x * x;
-                    s0 += 1; s1 += x; s2 += x2; s3 += x2 * x; s4 += x2 * x2;
-                    y0 += d[j]; y1 += d[j] * x; y2 += d[j] * x2;
-                    count++;
-                }
-                ds[i] = d[i];
-                if (count < 5)
-                    continue;
-                // Solve [s0 s1 s2; s1 s2 s3; s2 s3 s4] * [a b c] = [y0 y1 y2] for a.
-                double det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2);
-                if (System.Math.Abs(det) < 1e-12)
-                    continue;
-                double detA = y0 * (s2 * s4 - s3 * s3) - s1 * (y1 * s4 - s3 * y2) + s2 * (y1 * s3 - s2 * y2);
-                ds[i] = (float)(detA / det);
-            }
-            // New knot time for each sample: where the smoothed curve reaches d[i].
-            float[] nt = new float[n];
-            int changed = 0;
-            double sumSq = 0;
-            for (int i = 0; i < n; i++)
-            {
-                nt[i] = t[i];
-                bool interior = i > 0 && i < n - 1 && group[i - 1] == group[i] && group[i + 1] == group[i];
-                if (!interior)
-                    continue;
-                float speed = (d[i + 1] - d[i - 1]) / (t[i + 1] - t[i - 1]);
-                if (speed < 2f)
-                    continue; // hovering/stopped: distance says nothing about time
-                // Search the neighbouring smoothed segments for d[i].
-                float found = float.NaN;
-                for (int j = System.Math.Max(0, i - 2); j < System.Math.Min(n - 1, i + 2); j++)
-                {
-                    if (group[j] != group[i] || group[j + 1] != group[i])
-                        continue;
-                    float a = ds[j], b = ds[j + 1];
-                    if (b <= a)
-                        continue;
-                    if (d[i] >= a && d[i] <= b)
-                    {
-                        found = t[j] + (t[j + 1] - t[j]) * (d[i] - a) / (b - a);
-                        break;
-                    }
-                }
-                if (float.IsNaN(found))
-                    continue;
-                float adj = Mathf.Clamp(found - t[i], -POSE_RETIME_MAX_ADJUST, POSE_RETIME_MAX_ADJUST);
-                nt[i] = t[i] + adj;
-            }
-            // Keep knots strictly increasing (corrections are <= 30 ms against a
-            // ~100 ms grid, so this only guards degenerate data).
-            for (int i = 1; i < n; i++)
-                nt[i] = System.Math.Max(nt[i], nt[i - 1] + 0.005f);
-            for (int i = 0; i < n; i++)
-            {
-                float adjMs = (nt[i] - t[i]) * 1000f;
-                if (System.Math.Abs(adjMs) > 0.01f)
-                    changed++;
-                sumSq += adjMs * adjMs;
-                if (System.Math.Abs(adjMs) > maxMs)
-                    maxMs = System.Math.Abs(adjMs);
-                t[i] = nt[i];
-            }
-            rmsMs = (float)System.Math.Sqrt(sumSq / n);
-            return changed;
+            if (lapIndices == null || lapIndices.Count == 0)
+                return -1;
+            return lapIndices[0] == 0 && lapIndices.Count > 1 ? lapIndices[1] : lapIndices[0];
         }
 
         public static void TryBuildLine(GhostLineEntry entry)
@@ -1634,15 +1606,16 @@ namespace LiftoffGhostLines
             try
             {
                 var lapIndices = recording.lapStartIndices;
-                if (lapIndices != null && lapIndices.Count > 1 && lapIndices[1] < states.Count)
+                int startIndex = RaceStartIndex(lapIndices);
+                if (startIndex >= 0 && startIndex < states.Count - 1)
                 {
                     float firstT = states[0].timestamp;
-                    float lapT = states[lapIndices[1]].timestamp;
+                    float lapT = states[startIndex].timestamp;
                     entry.lapStartOffset = lapT - firstT;
-                    entry.lapStartDistance = entry.pathDistances[lapIndices[1]];
+                    entry.lapStartDistance = entry.pathDistances[startIndex];
                     entry.lapTotalDistance = entry.pathDistances[states.Count - 1] - entry.lapStartDistance;
                     entry.finishTime = states[states.Count - 1].timestamp - firstT - entry.lapStartOffset;
-                    if (ModLog.DebugEnabled) Debug.Log($"[GhostLines] Lap offset={entry.lapStartOffset:F3}s finish={entry.finishTime:F3}s (index {lapIndices[1]})");
+                    if (ModLog.DebugEnabled) Debug.Log($"[GhostLines] Lap offset={entry.lapStartOffset:F3}s finish={entry.finishTime:F3}s (index {startIndex} of {lapIndices.Count})");
                 }
                 else
                 {
@@ -1751,6 +1724,8 @@ namespace LiftoffGhostLines
 
             line.positionCount = positions.Length;
             line.SetPositions(positions);
+            entry.drawnLinePositions = positions;
+            entry.drawnLineTimes = null;
             BuildNameMarker(entry);
         }
 
@@ -1873,6 +1848,42 @@ namespace LiftoffGhostLines
                 colors[v] = IsFinite(speed) ? SpeedHeatmapColor(NormalizeHeatmapSpeed(speed)) : noData;
             }
             return colors;
+        }
+
+        // Recording time at each drawn line vertex: the same forward-only
+        // projection onto the recorded path the heatmap uses.
+        internal static float[] ComputeLineVertexTimes(GhostLineEntry entry, Vector3[] positions)
+        {
+            Vector3[] path = entry.originalPositions;
+            float[] times = entry.positionTimes ?? entry.stateTimes;
+            int count = Mathf.Min(path.Length, times.Length);
+            float[] result = new float[positions.Length];
+            if (count < 2)
+                return result;
+            int segCount = count - 1;
+            int seg = 0;
+            for (int v = 0; v < positions.Length; v++)
+            {
+                Vector3 p = positions[v];
+                int best = seg;
+                float bestT;
+                float bestD = DistanceToSegment(p, path[seg], path[seg + 1], out bestT);
+                int last = Mathf.Min(segCount - 1, seg + 24);
+                for (int s = seg + 1; s <= last; s++)
+                {
+                    float t;
+                    float d = DistanceToSegment(p, path[s], path[s + 1], out t);
+                    if (d < bestD - 0.0001f)
+                    {
+                        bestD = d;
+                        bestT = t;
+                        best = s;
+                    }
+                }
+                seg = best;
+                result[v] = Mathf.Lerp(times[best], times[best + 1], bestT);
+            }
+            return result;
         }
 
         private static float DistanceToSegment(Vector3 p, Vector3 a, Vector3 b, out float t)
@@ -2011,6 +2022,66 @@ namespace LiftoffGhostLines
             return fallback;
         }
 
+        // A replay pilot's colour by the game's own rule (2.0): the profile's colour
+        // when it overrides, else the drone's LED colour. ghostColor is the replay
+        // ghost's computed colour, filled in once its drone has loaded (black
+        // before). LED colours often carry alpha 0, so only RGB is tested and the
+        // result is made opaque. Null means "not known yet": the caller retries
+        // instead of settling on the profile's default white.
+        internal static Color? PilotColorFor(GhostPlayerProfile profile, DroneConfiguration liveConfig, Color? ghostColor)
+        {
+            if (ghostColor.HasValue && HasRgb(ghostColor.Value))
+                return Opaque(ghostColor.Value);
+            if (profile != null)
+            {
+                try
+                {
+                    if (profile.OverrideColor)
+                        return Opaque(profile.Color);
+                }
+                catch { }
+            }
+            Color led;
+            if (TryLedColor(liveConfig, out led))
+                return led;
+            if (profile != null)
+            {
+                DroneConfiguration cfg = null;
+                // Deserialises the profile's drone asset; throws when it has none.
+                try { cfg = profile.DroneConfiguration; } catch { }
+                if (TryLedColor(cfg, out led))
+                    return led;
+            }
+            return null;
+        }
+
+        private static bool TryLedColor(DroneConfiguration cfg, out Color color)
+        {
+            color = default(Color);
+            try
+            {
+                if (cfg == null || cfg.frameBlueprint == null)
+                    return false;
+                Color c = cfg.frameBlueprint.ledColor.Color;
+                if (!HasRgb(c))
+                    return false;
+                color = Opaque(c);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool HasRgb(Color c)
+        {
+            return c.r > 0.01f || c.g > 0.01f || c.b > 0.01f;
+        }
+
+        private static Color Opaque(Color c)
+        {
+            c.a = 1f;
+            return c;
+        }
+
         public static Color? ResolvePilotColor(object recording)
         {
             if (recording == null) return null;
@@ -2023,27 +2094,17 @@ namespace LiftoffGhostLines
                 return null;
             if (obj is string || obj is System.Type || obj is System.Reflection.MemberInfo || obj is System.Collections.IDictionary)
                 return null;
+            // The profile is a ScriptableObject, so it is checked before the
+            // "don't walk into Unity objects" guard below.
+            GhostPlayerProfile asProfile = obj as GhostPlayerProfile;
+            if (asProfile != null)
+                return PilotColorFor(asProfile, null, null);
             if (obj is UnityEngine.Object && depth > 0)
                 return null;
             if (!visited.Add(obj))
                 return null;
 
             var type = obj.GetType();
-
-            if (type.FullName == "GhostPlayerProfile")
-            {
-                try
-                {
-                    var colorProp = type.GetProperty("Color", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                    if (colorProp != null && colorProp.CanRead)
-                    {
-                        object v = colorProp.GetValue(obj, null);
-                        if (v is Color c && c.a > 0.01f && (c.r > 0.01f || c.g > 0.01f || c.b > 0.01f))
-                            return c;
-                    }
-                }
-                catch { }
-            }
 
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
             {

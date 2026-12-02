@@ -62,7 +62,7 @@ namespace LiftoffGhostLines
             bool splitsPanelWanted = Prefs.gateSplitsConfig != null && Prefs.gateSplitsConfig.Value;
             bool lobbyAlertWanted = Time.unscaledTime < lobbyAlertUntil;
             bool popupDateTooltipWanted = !string.IsNullOrEmpty(lbPopupDateHoverText);
-            if (!replayReady && !mpShowDroneNames && mpChatStates.Count == 0 &&
+            if (!replayReady && !mpShowDroneNames && mpChatStates.Count == 0 && mpChatWindowRoot == null &&
                 multiplayerPipMenuFade < 0.01f && multiplayerPipWindows.Count == 0 && liveInputGraphs.Count == 0 &&
                 !lobbyBrowserOpen && !lbReplayWindowOpen && !splitsPanelWanted && !raceHistoryOpen &&
                 !lobbyAlertWanted && !popupDateTooltipWanted && !bindingsOpen)
@@ -87,6 +87,7 @@ namespace LiftoffGhostLines
 
             UpdateOverlayResolution();
             currentPlaybackOverlayRectValid = false;
+            hoverTipActive = false;
             currentStickCamOverlayRectValid = false;
             if (replayReady)
                 ComputeStickCamOverlayRect();
@@ -162,6 +163,7 @@ namespace LiftoffGhostLines
             }
             if (replayReady && PhotonInRoom())
                 { Prof.Span gs = Prof.Begin(); DrawBackToLobbyButton(); Prof.End(Prof.GuiMisc, gs); }
+            { Prof.Span gs = Prof.Begin(); DrawHoverTooltip(); Prof.End(Prof.GuiMisc, gs); }
             DrawLbPopupDateTooltip();
             GUI.color = Color.white;
         }

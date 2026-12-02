@@ -125,17 +125,10 @@ namespace LiftoffGhostLines
                 target = FindEntryForNativeRoot(nativeRoot);
                 if (target == null)
                 {
+                    // Only an unambiguous nearest pilot; with two drones side by
+                    // side this waits a frame or two until they separate.
                     Vector3 tgtPos = nativeRoot != null ? nativeRoot.position : orbitTarget.position;
-                    float bestD = float.MaxValue;
-                    foreach (var e in GhostLinesPlugin.entries)
-                    {
-                        Vector3 ep; Quaternion er;
-                        if (TryGetDroneTransformUnshifted(e, rt, out ep, out er))
-                        {
-                            float d = Vector3.Distance(ep, tgtPos);
-                            if (d < bestD) { bestD = d; target = e; }
-                        }
-                    }
+                    target = FindClearEntryNear(tgtPos, rt, true);
                 }
             }
             if (target == null)

@@ -54,7 +54,7 @@ namespace LiftoffGhostLines
             // Hit rects are the ones the last OnGUI pass laid out.
             bool hoveringSettings = settingsOpen && GetSettingsPanelRect().Contains(mouse);
             bool hoveringStickCam = currentStickCamOverlayRectValid && currentStickCamOverlayRect.Contains(mouse);
-            bool hoveringAnyGraph = false;
+            bool hoveringAnyGraph = SectorWindowVisible && (sectorRect.Contains(mouse) || (sectorMenuOpen && sectorMenuRect.Contains(mouse)));
             for (int i = 0; i < stickGraphs.Count && !hoveringAnyGraph; i++)
                 hoveringAnyGraph = stickGraphs[i].rect.Contains(mouse);
             for (int i = 0; i < liveInputGraphs.Count && !hoveringAnyGraph; i++)
@@ -88,6 +88,10 @@ namespace LiftoffGhostLines
                 StickGraphState g = stickGraphs[i];
                 g.fadeAmount = g.pinned ? 1f : StepOverlayFade(g.fadeAmount, awake ? 1f : 0f);
             }
+
+            sectorFade = sectorWindowOpen
+                ? (sectorPinned || sectorDragging || sectorResizing ? 1f : StepOverlayFade(sectorFade, awake ? 1f : 0f))
+                : 0f;
 
             for (int i = 0; i < liveInputGraphs.Count; i++)
             {

@@ -384,6 +384,34 @@ private Texture2D CreateKeyboardTex()
             iconSettings = CreateGearTex(64, 64);
             iconPin = CreatePinTex(14, 14);
             iconBindings = CreateKeyboardTex();
+            iconSectors = CreateSectorsTex();
+        }
+
+        // Two coloured bars split into segments (sector times), unlike the
+        // white keyboard of the bindings button beside it.
+        private Texture2D CreateSectorsTex()
+        {
+            const int w = 18;
+            const int h = 18;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            Color32[] pixels = new Color32[w * h];
+            Color32 g = new Color32(40, 210, 90, 255), y = new Color32(245, 210, 30, 255), r = new Color32(235, 55, 45, 255);
+            // x ranges [start, end) per segment, colour per segment.
+            int[][] segs = { new[] { 0, 6, 7, 12, 13, 18 }, new[] { 0, 4, 5, 13, 14, 18 } };
+            Color32[][] cols = { new[] { g, y, g }, new[] { r, g, y } };
+            for (int row = 0; row < 2; row++)
+            {
+                int y0 = row == 0 ? 10 : 3;
+                for (int py = y0; py < y0 + 5; py++)
+                    for (int sgi = 0; sgi < 3; sgi++)
+                        for (int px = segs[row][sgi * 2]; px < segs[row][sgi * 2 + 1]; px++)
+                            pixels[py * w + px] = cols[row][sgi];
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            return tex;
         }
 
         private bool DrawStyledButton(Rect rect, Texture2D icon, float alpha, int guardLayer = -1)
@@ -640,7 +668,10 @@ private Texture2D CreateKeyboardTex()
             Rect btnBindingsRect = new Rect(btnSettingsRect.xMax + 4f * s, row2Y, btnW, btnH);
             if (DrawStyledButton(btnBindingsRect, iconBindings, fadeAmount, UI_LAYER_PLAYBAR))
                 ToggleBindingsWindow();
-            Rect btnPinRect = new Rect(btnBindingsRect.xMax + 4f * s, row2Y, pinW, btnH);
+            Rect btnSectorsRect = new Rect(btnBindingsRect.xMax + 4f * s, row2Y, btnW, btnH);
+            if (DrawStyledToggleButton(btnSectorsRect, iconSectors, sectorWindowOpen, fadeAmount, true, UI_LAYER_PLAYBAR))
+                ToggleSectorWindow();
+            Rect btnPinRect = new Rect(btnSectorsRect.xMax + 4f * s, row2Y, pinW, btnH);
             if (DrawStyledToggleButton(btnPinRect, iconPin, playbackPinned, fadeAmount, true, UI_LAYER_PLAYBAR))
                 playbackPinned = !playbackPinned;
 
@@ -648,7 +679,8 @@ private Texture2D CreateKeyboardTex()
                           || btnRewindRect.Contains(mp) || btnFFRect.Contains(mp) || btnLoopRect.Contains(mp)
                           || btnTrimRect.Contains(mp)
                           || trimStartRect.Contains(mp) || trimEndRect.Contains(mp)
-                          || btnSettingsRect.Contains(mp) || btnBindingsRect.Contains(mp) || btnPinRect.Contains(mp);
+                          || btnSettingsRect.Contains(mp) || btnBindingsRect.Contains(mp) || btnSectorsRect.Contains(mp)
+                          || btnPinRect.Contains(mp);
             var ev = Event.current;
             if (ev.type == EventType.MouseDown && ev.button == 0 && totalRect.Contains(mp) && !onControl && !IsUiBlockedFor(UI_LAYER_PLAYBAR, mp))
             {

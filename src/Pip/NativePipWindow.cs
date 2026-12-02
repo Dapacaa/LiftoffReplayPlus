@@ -830,7 +830,13 @@ namespace LiftoffGhostLines
                 if (mw.target != null && mw.target.playerName != null)
                 {
                     label = mw.target.playerName;
-                    color = (220 << 16) | (220 << 8) | 220;
+                    if (mw.target.pilotColorResolved)
+                    {
+                        Color pc = mw.target.pilotColor;
+                        color = (((int)(pc.b * 255f) & 255) << 16) | (((int)(pc.g * 255f) & 255) << 8) | ((int)(pc.r * 255f) & 255);
+                    }
+                    else
+                        color = (220 << 16) | (220 << 8) | 220;
                 }
             }
             if (label == np.label && color == np.labelColorBgr)

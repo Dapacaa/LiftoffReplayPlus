@@ -84,6 +84,8 @@ namespace LiftoffGhostLines
         private FlightManager flightManagerInstance;
         private float nextFlightManagerScanAt = 0f;
         private readonly object nativeDroneResetLockToken = new object();
+        // Releases FlightManager's drone-reset lock (see DroneResetLock).
+        private System.IDisposable nativeDroneResetClaim;
         private bool nativeDroneResetLocked = false;
         private System.Type flyableZoneCheckerType;
         private readonly List<MonoBehaviour> nativeZoneCheckers = new List<MonoBehaviour>();
@@ -644,7 +646,6 @@ namespace LiftoffGhostLines
         private Texture2D mpChatWheelTex = null;
         private Texture2D mpChatRampTex = null;
         private Texture2D mpChatWheelMarkerTex = null;
-        private Texture2D mpChatRoundBtnTex = null;
         private int mpChatApplyFrame = -100;
         private System.Collections.IEnumerator chatSelectionCoroutine = null;
         private ChatInputState mpChatInputStyle = new ChatInputState();
@@ -943,6 +944,12 @@ namespace LiftoffGhostLines
         private int ghostMatchAttempts = 0;
         private const int GHOST_MATCH_MAX_ATTEMPTS = 15;
         private const float GHOST_MATCH_RETRY_INTERVAL = 2f;
+        // Replay time of the last match pass that found drones too close to tell
+        // apart; that pass is repeated only once the replay has moved.
+        private float ghostMatchDeferredTime = float.NaN;
+        // Next time the cheap pairing-by-identity pass may run.
+        private float nextIdentityMatchTime;
+        private int identityMatchPasses;
         private bool lateIsThirdPerson = true;
         private Vector3 ghostDronePos;
         private bool ghostDronePosValid = false;
@@ -955,6 +962,7 @@ namespace LiftoffGhostLines
         private Texture2D iconSettings;
         private Texture2D iconPin;
         private Texture2D iconBindings;
+        private Texture2D iconSectors;
         private bool iconsInitialized;
         private bool loopReplayEnabled = false;
         private bool trimEnabled = false;

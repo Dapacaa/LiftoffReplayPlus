@@ -404,8 +404,58 @@ namespace LiftoffGhostLines
             catch { return !lateIsThirdPerson; }
         }
 
-        private void MatchGhostDrones()
+        // A native drone is tied to a pilot only when the match is unambiguous:
+        // the recorded pose is the nearest by a clear margin over every other
+        // candidate on both sides. Drones side by side (the start pad, a close
+        // pass) are left for a later pass instead of risking a swap.
+        private const float DRONE_MATCH_MAX_DIST = 20f;
+        private const float DRONE_MATCH_MIN_MARGIN = 2f;
+
+        private static bool IsClearMatch(float best, float runnerUp)
         {
+            return runnerUp >= best + Mathf.Max(DRONE_MATCH_MIN_MARGIN, best);
+        }
+
+        // The entry whose recorded pose (native replay clock) is nearest to pos,
+        // when that is unambiguous; null otherwise. Entries already tied to a
+        // native drone are skipped when unmappedOnly is set.
+        private GhostLineEntry FindClearEntryNear(Vector3 pos, float rt, bool unmappedOnly)
+        {
+            GhostLineEntry bestEntry = null;
+            float best = float.MaxValue, runnerUp = float.MaxValue;
+            foreach (var e in GhostLinesPlugin.entries)
+            {
+                if (unmappedOnly)
+                {
+                    Transform mapped;
+                    if (ghostDroneMap.TryGetValue(e, out mapped) && mapped != null)
+                        continue;
+                }
+                Vector3 ep; Quaternion er;
+                if (!TryGetDroneTransformUnshifted(e, rt, out ep, out er))
+                    continue;
+                float d = Vector3.Distance(ep, pos);
+                if (d < best)
+                {
+                    runnerUp = best;
+                    best = d;
+                    bestEntry = e;
+                }
+                else if (d < runnerUp)
+                    runnerUp = d;
+            }
+            if (bestEntry == null || best >= DRONE_MATCH_MAX_DIST || !IsClearMatch(best, runnerUp))
+                return null;
+            return bestEntry;
+        }
+
+        // Returns true when some drone was left unmatched because it was
+        // ambiguous (so the caller can retry soon without spending an attempt).
+        private bool MatchGhostDrones()
+        {
+            MatchGhostDronesByIdentity();
+            if (ghostDroneMap.Count >= GhostLinesPlugin.entries.Count)
+                return false;
             System.Collections.Generic.List<GameObject> ghostList = new System.Collections.Generic.List<GameObject>();
             for (int si = 0; si < SceneManager.sceneCount; si++)
             {
@@ -418,7 +468,7 @@ namespace LiftoffGhostLines
             }
 
             if (ghostList.Count == 0)
-                return;
+                return false;
 
             float rt;
             TryGetReplayTime(out rt);
@@ -455,42 +505,265 @@ namespace LiftoffGhostLines
                 }
             }
 
-            // Choose the globally closest entry/root pair each pass.  Matching
-            // roots in scene-enumeration order can steal a nearby pilot's drone
-            // and leave the final (often slowest) pilot with an un-suppressed
-            // native drone and trail.
-            while (availableDrones.Count > 0)
+            // The rest by position: every candidate pair, closest first. Matching
+            // roots in scene-enumeration order could steal a nearby pilot's drone.
+            var accepted = new System.Collections.Generic.List<KeyValuePair<GameObject, GhostLineEntry>>();
+            var candidateEntries = new System.Collections.Generic.List<GhostLineEntry>();
+            var candidatePos = new System.Collections.Generic.List<Vector3>();
+            foreach (var entry in GhostLinesPlugin.entries)
             {
-                GameObject bestDrone = null;
-                GhostLineEntry bestEntry = null;
-                float bestDist = float.MaxValue;
-                for (int di = 0; di < availableDrones.Count; di++)
+                if (matchedEntries.Contains(entry))
+                    continue;
+                Vector3 ePos; Quaternion eRot;
+                if (!TryGetDroneTransformUnshifted(entry, rt, out ePos, out eRot))
+                    continue;
+                candidateEntries.Add(entry);
+                candidatePos.Add(ePos);
+            }
+            int ne = candidateEntries.Count, nd = availableDrones.Count;
+            if (ne == 0 || nd == 0)
+            {
+                ApplyDroneMatches(accepted);
+                return false;
+            }
+            var dist = new float[nd, ne];
+            var pairs = new System.Collections.Generic.List<KeyValuePair<float, int>>(nd * ne);
+            for (int di = 0; di < nd; di++)
+            {
+                Vector3 dronePos = availableDrones[di].transform.position;
+                for (int ei = 0; ei < ne; ei++)
                 {
-                    GameObject go = availableDrones[di];
-                    Vector3 dronePos = go.transform.position;
-                    foreach (var entry in GhostLinesPlugin.entries)
+                    float d = Vector3.Distance(dronePos, candidatePos[ei]);
+                    dist[di, ei] = d;
+                    if (d < DRONE_MATCH_MAX_DIST)
+                        pairs.Add(new KeyValuePair<float, int>(d, di * ne + ei));
+                }
+            }
+            pairs.Sort((a, b) => a.Key.CompareTo(b.Key));
+            var droneTaken = new bool[nd];
+            var entryTaken = new bool[ne];
+            var droneBlocked = new bool[nd];
+            var entryBlocked = new bool[ne];
+            bool deferred = false;
+            foreach (var pair in pairs)
+            {
+                int di = pair.Value / ne, ei = pair.Value % ne;
+                if (droneTaken[di] || entryTaken[ei] || droneBlocked[di] || entryBlocked[ei])
+                    continue;
+                // Runner-ups among everything not yet matched (blocked ones too:
+                // they are still possible owners).
+                float other = float.MaxValue;
+                for (int k = 0; k < ne; k++)
+                    if (k != ei && !entryTaken[k] && dist[di, k] < other)
+                        other = dist[di, k];
+                for (int k = 0; k < nd; k++)
+                    if (k != di && !droneTaken[k] && dist[k, ei] < other)
+                        other = dist[k, ei];
+                if (!IsClearMatch(pair.Key, other))
+                {
+                    droneBlocked[di] = true;
+                    entryBlocked[ei] = true;
+                    deferred = true;
+                    continue;
+                }
+                droneTaken[di] = true;
+                entryTaken[ei] = true;
+                accepted.Add(new KeyValuePair<GameObject, GhostLineEntry>(availableDrones[di], candidateEntries[ei]));
+            }
+            if (deferred && ModLog.DebugEnabled)
+                ModLog.LogFile("[GhostLines] drone match deferred: drones too close to tell apart (accepted " + accepted.Count + ")");
+
+            ApplyDroneMatches(accepted);
+            return deferred;
+        }
+
+        // Pairs drones by identity: each recording's own ghost object in the game
+        // holds the drone it moves, so this needs no guessing by position (every
+        // pilot starts on the same spawn pad, where position can't tell them
+        // apart). No scene scan, so it is cheap to repeat. Returns how many it
+        // paired.
+        private int MatchGhostDronesByIdentity()
+        {
+            var found = new System.Collections.Generic.List<KeyValuePair<Transform, GhostLineEntry>>();
+            var mounts = new Dictionary<GhostLineEntry, Transform>();
+            var rootCount = new Dictionary<Transform, int>();
+            foreach (var entry in GhostLinesPlugin.entries)
+            {
+                if (entry == null || ghostDroneMap.ContainsKey(entry))
+                    continue;
+                Transform mount;
+                Transform own = FindNativeDroneForEntry(entry, out mount);
+                if (own == null || ghostDroneMap.ContainsValue(own))
+                    continue;
+                found.Add(new KeyValuePair<Transform, GhostLineEntry>(own, entry));
+                if (mount != null)
+                    mounts[entry] = mount;
+                int n;
+                rootCount.TryGetValue(own, out n);
+                rootCount[own] = n + 1;
+            }
+            var accepted = new System.Collections.Generic.List<KeyValuePair<GameObject, GhostLineEntry>>();
+            foreach (var pair in found)
+            {
+                // Two pilots resolving to one drone means the lookup went wrong:
+                // leave both to the position match.
+                if (rootCount[pair.Key] != 1)
+                    continue;
+                accepted.Add(new KeyValuePair<GameObject, GhostLineEntry>(pair.Key.gameObject, pair.Value));
+                if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] drone matched by identity: " + pair.Value.pilotName + " -> '" + pair.Key.name + "'");
+            }
+            ApplyDroneMatches(accepted);
+            foreach (var pair in accepted)
+            {
+                Transform mount;
+                if (mounts.TryGetValue(pair.Value, out mount))
+                    ghostCamMountMap[pair.Value] = mount;
+            }
+            return accepted.Count;
+        }
+
+        // The native drone a recording's own ghost object moves, and its camera
+        // mount. Null until the game has loaded that drone.
+        //   2.0: the game's drone is a plain object (what the flight camera's
+        //        AttachedDroneData is built from), held by the ghost or by an
+        //        object the ghost holds.
+        //   1.x: the drone is a component, found from the ghost's component
+        //        fields (skipping the replay itself and anything holding several
+        //        drones).
+        private Transform FindNativeDroneForEntry(GhostLineEntry entry, out Transform mount)
+        {
+            mount = null;
+            if (entry == null)
+                return null;
+            RecordedPlayerOwner owner = FindRecordedPlayerOwner(entry.GetRecording());
+            if (owner == null || owner.obj == null)
+                return null;
+            object race = GetReplayRace();
+            Transform root;
+
+            System.Type droneType = DroneDataParamType();
+            if (droneType != null && !typeof(Component).IsAssignableFrom(droneType))
+            {
+                object drone = FindHeldObjectOfType(owner.obj, droneType, race, 1);
+                if (drone != null && TryDroneDataTransforms(drone, out root, out mount))
+                    return root;
+                return null;
+            }
+
+            foreach (var field in InstanceFields(owner.obj.GetType()))
+            {
+                if (!typeof(Component).IsAssignableFrom(field.FieldType))
+                    continue;
+                Component component = null;
+                try { component = field.GetValue(owner.obj) as Component; } catch { }
+                if (component == null || object.ReferenceEquals(component, race))
+                    continue;
+                if (!TryResolveNativeDroneTransforms(component.transform, out root, out mount) || root == null)
+                    continue;
+                try
+                {
+                    if (nativeDroneType != null && component.GetComponentsInChildren(nativeDroneType, true).Length > 1)
+                        continue;
+                }
+                catch { continue; }
+                return root;
+            }
+            mount = null;
+            return null;
+        }
+
+        // The flight camera's AttachedDroneData is built from the game's drone
+        // object; its constructor's one parameter is that (obfuscated) type.
+        private System.Type droneDataParamType;
+        private bool droneDataParamResolved;
+
+        private System.Type DroneDataParamType()
+        {
+            if (!droneDataParamResolved)
+            {
+                droneDataParamResolved = true;
+                try
+                {
+                    foreach (var ctor in typeof(FlightCameraController.AttachedDroneData).GetConstructors())
                     {
-                        if (matchedEntries.Contains(entry))
-                            continue;
-                        Vector3 ePos; Quaternion eRot;
-                        if (!TryGetDroneTransformUnshifted(entry, rt, out ePos, out eRot))
-                            continue;
-                        float d = Vector3.Distance(dronePos, ePos);
-                        if (d < bestDist)
+                        var ps = ctor.GetParameters();
+                        if (ps.Length == 1)
                         {
-                            bestDist = d;
-                            bestDrone = go;
-                            bestEntry = entry;
+                            droneDataParamType = ps[0].ParameterType;
+                            break;
                         }
                     }
                 }
+                catch { }
+                if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] drone data type resolved=" + (droneDataParamType != null) +
+                    " component=" + (droneDataParamType != null && typeof(Component).IsAssignableFrom(droneDataParamType)));
+            }
+            return droneDataParamType;
+        }
 
-                if (bestDrone == null || bestEntry == null || bestDist >= 20f)
-                {
-                    break;
-                }
+        // root and camera mount exactly as the flight camera reads them.
+        private static bool TryDroneDataTransforms(object drone, out Transform root, out Transform mount)
+        {
+            root = null;
+            mount = null;
+            if (drone == null)
+                return false;
+            try
+            {
+                var data = System.Activator.CreateInstance(typeof(FlightCameraController.AttachedDroneData), drone)
+                    as FlightCameraController.AttachedDroneData;
+                if (data == null)
+                    return false;
+                root = data.root;
+                mount = data.cameraParentPoint;
+            }
+            catch { return false; }
+            return root != null;
+        }
 
-                matchedEntries.Add(bestEntry);
+        // An object of the given type held in obj's fields, or (depth > 0) in the
+        // fields of plain objects it holds. Collections are skipped: they may
+        // hold every pilot's drone.
+        private object FindHeldObjectOfType(object obj, System.Type type, object skip, int depth)
+        {
+            if (obj == null)
+                return null;
+            var fields = InstanceFields(obj.GetType());
+            for (int i = 0; i < fields.Length; i++)
+            {
+                System.Type ft = fields[i].FieldType;
+                if (ft.IsPrimitive || ft.IsEnum || ft == typeof(string))
+                    continue;
+                object v = null;
+                try { v = fields[i].GetValue(obj); } catch { }
+                if (v != null && !object.ReferenceEquals(v, skip) && type.IsInstanceOfType(v))
+                    return v;
+            }
+            if (depth <= 0)
+                return null;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                System.Type ft = fields[i].FieldType;
+                if (ft.IsPrimitive || ft.IsEnum || ft.IsValueType || ft == typeof(string))
+                    continue;
+                object v = null;
+                try { v = fields[i].GetValue(obj); } catch { }
+                if (v == null || object.ReferenceEquals(v, skip) || v is UnityEngine.Object ||
+                    v is System.Collections.IEnumerable || v is System.Delegate)
+                    continue;
+                object found = FindHeldObjectOfType(v, type, skip, depth - 1);
+                if (found != null)
+                    return found;
+            }
+            return null;
+        }
+
+        private void ApplyDroneMatches(System.Collections.Generic.List<KeyValuePair<GameObject, GhostLineEntry>> accepted)
+        {
+            foreach (var match in accepted)
+            {
+                GameObject bestDrone = match.Key;
+                GhostLineEntry bestEntry = match.Value;
                 ghostDroneMap[bestEntry] = bestDrone.transform;
                 Transform resolvedRoot, resolvedMount;
                 ghostCamMountMap[bestEntry] =
@@ -499,7 +772,6 @@ namespace LiftoffGhostLines
                         : FindCameraMountTransform(bestDrone.transform);
                 CacheGhostTrails(bestEntry, bestDrone.transform);
                 SetGhostTrailsSuppressed(bestEntry, true);
-                availableDrones.Remove(bestDrone);
             }
         }
 

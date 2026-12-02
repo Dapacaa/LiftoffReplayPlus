@@ -204,6 +204,7 @@ namespace LiftoffGhostLines
 
         private void DrawStickGraph()
         {
+            DrawSectorWindow();
             if (stickGraphs.Count == 0)
                 return;
 
@@ -567,6 +568,8 @@ namespace LiftoffGhostLines
                     }
                 }
 
+                DrawStickGraphHover(g, plot, lapStart, lapDuration, alpha, covered, e);
+
                 GUI.color = ThemeDimLabel(alpha);
                 GUI.Label(new Rect(timeLblRow.x, timeLblRow.y, 60f, timeLblRow.height), "0.0s", settingsSmallStyle);
                 GUI.Label(new Rect(timeLblRow.xMax - 60f, timeLblRow.y, 60f, timeLblRow.height),
@@ -701,6 +704,5 @@ namespace LiftoffGhostLines
             }
         }
 
-        private GhostLineEntry lastDeltaRefEntry;
     }
 }

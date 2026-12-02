@@ -38,13 +38,11 @@ namespace LiftoffGhostLines
                     mpChatScanAt = Time.unscaledTime + 5f;
                     return;
                 }
-                // The in-flight chat path only in flight; in the menus a leftover
+                // The in-flight chat only in flight; in the menus a leftover
                 // in-flight chat would be picked, dropped, and picked again.
-                GameObject win = IsContentSceneActive()
-                    ? GameObject.Find("InGameUI(Clone)/AspectRatio/ChatPanel/ChatWindow")
-                    : null;
-                Liftoff.Multiplayer.Chat.ChatWindowPanel panel = win != null
-                    ? win.GetComponent<Liftoff.Multiplayer.Chat.ChatWindowPanel>()
+                bool inFlight = IsContentSceneActive();
+                Liftoff.Multiplayer.Chat.ChatWindowPanel panel = inFlight
+                    ? FindInFlightChatPanel()
                     : FindWaitingRoomChatPanel();
                 if (panel == null)
                 {
@@ -68,6 +66,9 @@ namespace LiftoffGhostLines
                     mpChatWindowRoot = panel.transform as RectTransform;
                 }
                 catch { }
+                if (ModLog.DebugEnabled) ModLog.LogFile("[GhostLines] chat tracked: " + (inFlight ? "in-flight" : "waiting room") +
+                    " messages=" + (mpChatMessageParent != null) + " input=" + (mpChatInputField != null) +
+                    " path='" + (mpChatWindowRoot != null ? GetGoPath(mpChatWindowRoot) : "") + "'");
                 if (mpChatMessageParent == null)
                     return;
                 mpChatLastChildCount = -1;
@@ -124,14 +125,30 @@ namespace LiftoffGhostLines
         }
 
         // In the menus: a chat not in the active scene is a leftover in-flight
-        // one. In flight: only the in-flight chat (under InGameUI, the same one
-        // the path lookup finds) counts, so a waiting-room chat whose menu scene
-        // is still loaded gets swapped out.
+        // one. In flight: only the flight HUD's own chat counts, so a
+        // waiting-room chat whose menu scene is still loaded gets swapped out.
         private bool ChatFromOtherScene()
         {
             if (!IsContentSceneActive())
                 return mpChatWindowRoot.gameObject.scene != SceneManager.GetActiveScene();
-            return mpChatWindowRoot.root.name != "InGameUI(Clone)";
+            Liftoff.Multiplayer.Chat.ChatWindowPanel hud = FindInFlightChatPanel();
+            return hud == null || hud.transform != mpChatWindowRoot;
+        }
+
+        // The flight HUD's chat. Liftoff 2.0 moved it within the HUD, so it is
+        // read from the HUD singleton (cached by the game, so cheap in flight)
+        // rather than found by its object path; the 1.x path is the fallback.
+        private static Liftoff.Multiplayer.Chat.ChatWindowPanel FindInFlightChatPanel()
+        {
+            try
+            {
+                InGameUI ui = InGameUI.use;
+                if (ui != null && ui.ChatWindow != null)
+                    return ui.ChatWindow;
+            }
+            catch { }
+            GameObject win = GameObject.Find("InGameUI(Clone)/AspectRatio/ChatPanel/ChatWindow");
+            return win != null ? win.GetComponent<Liftoff.Multiplayer.Chat.ChatWindowPanel>() : null;
         }
 
         private void ReleaseChatTracking()
@@ -211,7 +228,9 @@ namespace LiftoffGhostLines
 
         private void DrawChatOverlays()
         {
-            if (mpChatStates.Count == 0)
+            // A tracked chat with no messages yet (a fresh in-flight chat) still
+            // gets its format button.
+            if (mpChatStates.Count == 0 && mpChatWindowRoot == null)
                 return;
             perfChatN = mpChatStates.Count;
             // A replay loaded from the main menu has no chat (we never joined a
@@ -620,7 +639,7 @@ namespace LiftoffGhostLines
 
         private void DrawChatColorPicker()
         {
-            if (mpChatInputField == null || mpChatStates.Count == 0)
+            if (mpChatInputField == null)
                 return;
             // The T-button/preset/bar labels rely on settingsSectionStyle and the skin
             // font swap below — without ensured styles a null-style Label aborts this
@@ -653,12 +672,14 @@ namespace LiftoffGhostLines
                 return;
             }
             Color oldColor = GUI.color;
-            if (mpChatRoundBtnTex == null)
-                mpChatRoundBtnTex = CreateRoundedRectTexture(32, 7);
-            GUI.color = ThemeButtonBorder(1f);
-            GUI.DrawTexture(new Rect(btn.x - 1f, btn.y - 1f, btn.width + 2f, btn.height + 2f), mpChatRoundBtnTex);
+            // Square, with a 1px border, like the game's and the mod's other buttons.
             GUI.color = hover ? new Color(1f, 1f, 1f, 0.92f) : ThemeButtonBg(1f);
-            GUI.DrawTexture(btn, mpChatRoundBtnTex);
+            GUI.DrawTexture(btn, whiteTex);
+            GUI.color = ThemeButtonBorder(1f);
+            GUI.DrawTexture(new Rect(btn.x, btn.y, btn.width, 1f), whiteTex);
+            GUI.DrawTexture(new Rect(btn.x, btn.yMax - 1f, btn.width, 1f), whiteTex);
+            GUI.DrawTexture(new Rect(btn.x, btn.y, 1f, btn.height), whiteTex);
+            GUI.DrawTexture(new Rect(btn.xMax - 1f, btn.y, 1f, btn.height), whiteTex);
             GUI.color = ThemeLabel(1f);
             Font prevFont = GUI.skin.label.font;
             if (mpChatColorButtonFont != null)

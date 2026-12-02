@@ -10,7 +10,7 @@ namespace LiftoffGhostLines
         private static readonly string[] ReplayGuardBindings =
         {
             "playpause", "restart", "xray", "smooth", "rewind", "ff", "nametags",
-            "alllines", "linesthrough", "delta", "heatmap", "loop", "graph", "holdzoom",
+            "alllines", "linesthrough", "delta", "heatmap", "loop", "graph", "sectors", "holdzoom",
             "freecamforward", "freecamback", "freecamleft", "freecamright",
             "specpilot1", "specpilot2", "specpilot3", "specpilot4", "specpilot5", "pip",
         };

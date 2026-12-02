@@ -370,6 +370,29 @@ namespace LiftoffGhostLines
             isPlaying = true;
         }
 
+        // A replay opens paused with every native drone on its first recorded
+        // state (the spawn pad), all in one spot, and the game only moves them
+        // once playback runs. Until a drone is paired with its pilot the mod
+        // can't place it (and the camera stays on the pad), and position can't
+        // pair drones sitting on the same pad. Pairing by identity can, and is
+        // cheap, so it is retried often until every drone has loaded and been
+        // paired; from then on the mod places them, paused or not.
+        // For about 10 s; after that the regular match pass (every 2 s) still
+        // tries identity first.
+        private const float IDENTITY_MATCH_INTERVAL = 0.25f;
+        private const int IDENTITY_MATCH_FAST_PASSES = 40;
+
+        private void MatchDronesByIdentityWhilePending()
+        {
+            int count = GhostLinesPlugin.entries.Count;
+            if (count == 0 || ghostDroneMap.Count >= count || identityMatchPasses >= IDENTITY_MATCH_FAST_PASSES ||
+                Time.unscaledTime < nextIdentityMatchTime)
+                return;
+            nextIdentityMatchTime = Time.unscaledTime + IDENTITY_MATCH_INTERVAL;
+            identityMatchPasses++;
+            MatchGhostDronesByIdentity();
+        }
+
         private void CacheAttachToDroneMethod()
         {
             if (flightCamCtrl == null || attachToDroneMethod != null)

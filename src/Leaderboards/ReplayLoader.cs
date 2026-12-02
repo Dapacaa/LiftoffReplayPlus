@@ -489,9 +489,7 @@ namespace LiftoffGhostLines
                 bool hasRec = false;
                 try { hasRec = r.HasRecording; } catch { }
                 var tog = lbPopupToggleField != null ? lbPopupToggleField.GetValue(r) as UnityEngine.UI.Toggle : null;
-                if (tog == null)
-                    continue;
-                if (hasRec)
+                if (tog != null && hasRec)
                 {
                     if (!tog.gameObject.activeSelf)
                         tog.gameObject.SetActive(true);
@@ -504,6 +502,10 @@ namespace LiftoffGhostLines
                         grp.blocksRaycasts = true;
                     }
                 }
+                // Every row, with a recording or not, so the times stay in one column.
+                PlaceLbPopupToggle(r, tog);
+                if (tog == null)
+                    continue;
                 if (lbPopupWired.Add(tog))
                 {
                     tog.isOn = false;
@@ -653,6 +655,93 @@ namespace LiftoffGhostLines
                 : null;
             entry.BaseColor = score.color;
             UpdateLbPopupDateLabelText(row, entry);
+        }
+
+        // The in-game popup's row prefab (Liftoff 2.0) has the recording toggle
+        // over the time column, where it hides the digits once the mod turns it
+        // on. Put its circle at the right end of the row and, if the time would
+        // touch it, widen the row layout's right padding so the time moves left.
+        // The time moves on every row, toggle shown or not, so the column stays
+        // aligned. Runs every popup tick, so it follows layout and resolution
+        // changes; a no-op once in place.
+        private const float LB_TOGGLE_RIGHT_MARGIN = 8f;
+        private const float LB_TOGGLE_TIME_GAP = 10f;
+        private const int LB_TOGGLE_MAX_EXTRA_PAD = 60;
+        private readonly Dictionary<int, int> lbPopupRowBasePadRight = new Dictionary<int, int>();
+
+        private void PlaceLbPopupToggle(Liftoff.Multiplayer.Leaderboards.CommunityLeaderboardEntry row, UnityEngine.UI.Toggle tog)
+        {
+            try
+            {
+                if (row == null)
+                    return;
+                if (lbPopupScoreTextField == null)
+                    lbPopupScoreTextField = AccessTools.Field(
+                        typeof(Liftoff.Multiplayer.Leaderboards.CommunityLeaderboardEntry), "txtScore");
+                UnityEngine.UI.Text score = lbPopupScoreTextField != null
+                    ? lbPopupScoreTextField.GetValue(row) as UnityEngine.UI.Text
+                    : null;
+                RectTransform rowRt = row.transform as RectTransform;
+                RectTransform togRt = tog != null ? tog.transform as RectTransform : null;
+                RectTransform circleRt = tog != null && tog.targetGraphic != null ? tog.targetGraphic.rectTransform : null;
+                if (score == null || rowRt == null)
+                    return;
+                RectTransform scoreRt = score.rectTransform;
+                if (scoreRt.rect.width < 1f || rowRt.rect.width < 1f)
+                    return;
+                // A hidden toggle still has its prefab size; 20 is the 2.0 prefab's.
+                float radius = circleRt != null && circleRt.rect.width >= 1f ? circleRt.rect.width * 0.5f : 10f;
+                float circleX = rowRt.rect.xMax - LB_TOGGLE_RIGHT_MARGIN - radius;
+                float timeLimit = circleX - radius - LB_TOGGLE_TIME_GAP;
+
+                // Right edge of the time's digits, in row space.
+                float overlap = LbPopupTimeRightInRow(rowRt, score) - timeLimit;
+                if (overlap > 0.5f)
+                {
+                    var group = scoreRt.parent != null
+                        ? scoreRt.parent.GetComponent<UnityEngine.UI.HorizontalOrVerticalLayoutGroup>()
+                        : null;
+                    if (group != null)
+                    {
+                        int id = group.GetInstanceID();
+                        RectOffset p = group.padding;
+                        int basePad;
+                        if (!lbPopupRowBasePadRight.TryGetValue(id, out basePad))
+                        {
+                            basePad = p.right;
+                            lbPopupRowBasePadRight[id] = basePad;
+                        }
+                        int newRight = Mathf.Min(p.right + Mathf.CeilToInt(overlap), basePad + LB_TOGGLE_MAX_EXTRA_PAD);
+                        if (newRight > p.right)
+                        {
+                            // Assigning a new RectOffset marks the layout dirty
+                            // (editing the existing one in place would not).
+                            group.padding = new RectOffset(p.left, newRight, p.top, p.bottom);
+                            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(group.transform as RectTransform);
+                        }
+                    }
+                }
+
+                // Circle centred at the row's right end, level with the time.
+                if (togRt == null || circleRt == null || togRt.parent != rowRt || !tog.gameObject.activeInHierarchy)
+                    return;
+                Vector3 timeCenterRow = rowRt.InverseTransformPoint(scoreRt.TransformPoint(scoreRt.rect.center));
+                Vector3 circleRow = rowRt.InverseTransformPoint(circleRt.TransformPoint(circleRt.rect.center));
+                float dx = circleX - circleRow.x;
+                float dy = timeCenterRow.y - circleRow.y;
+                if (Mathf.Abs(dx) < 0.5f && Mathf.Abs(dy) < 0.5f)
+                    return;
+                togRt.anchoredPosition += new Vector2(dx, dy);
+            }
+            catch { }
+        }
+
+        private static float LbPopupTimeRightInRow(RectTransform rowRt, UnityEngine.UI.Text score)
+        {
+            RectTransform scoreRt = score.rectTransform;
+            float textW = Mathf.Min(score.preferredWidth, scoreRt.rect.width);
+            float right = LbPopupTextLeftLocal(score, textW) + textW;
+            return rowRt.InverseTransformPoint(scoreRt.TransformPoint(new Vector3(right, scoreRt.rect.center.y, 0f))).x;
         }
 
         // Left/right edge of a Text's rendered glyphs within its own rect (relative
@@ -1027,6 +1116,7 @@ namespace LiftoffGhostLines
             lbPopupDateHoverText = null;
             lbPopupSelected.Clear();
             lbPopupRowsCache.Clear();
+            lbPopupRowBasePadRight.Clear();
             lbPopupCachedScrollRect = null;
             DestroyLbPopupLoadButton();
         }

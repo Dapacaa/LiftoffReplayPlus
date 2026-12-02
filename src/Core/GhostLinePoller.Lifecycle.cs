@@ -66,7 +66,6 @@ namespace LiftoffGhostLines
             DestroyTexture(ref mpChatWheelTex);
             DestroyTexture(ref mpChatRampTex);
             DestroyTexture(ref mpChatWheelMarkerTex);
-            DestroyTexture(ref mpChatRoundBtnTex);
             DestroyTexture(ref raceHistoryFieldTex);
             DestroyTexture(ref raceHistoryFieldFocusTex);
             DestroyTexture(ref raceScrollTrackTex);

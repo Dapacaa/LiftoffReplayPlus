@@ -34,6 +34,65 @@ namespace LiftoffGhostLines
             return mpUiIndicatorCache;
         }
 
+        // InGamePlayerActivityIndicator.Player returns an obfuscated interface; a
+        // typed call would bake that name into this DLL and break on the next game
+        // build, so it is read by reflection.
+        private static System.Reflection.PropertyInfo indicatorPlayerProp;
+        private static System.Reflection.PropertyInfo indicatorNickProp;
+        private static bool indicatorPropsResolved;
+
+        private static void ResolveIndicatorProps()
+        {
+            if (indicatorPropsResolved)
+                return;
+            indicatorPropsResolved = true;
+            try
+            {
+                indicatorPlayerProp = typeof(InGamePlayerActivityIndicator).GetProperty("Player",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                // The player interface's only string property is the nickname.
+                System.Type pt = indicatorPlayerProp != null ? indicatorPlayerProp.PropertyType : null;
+                if (pt != null)
+                {
+                    foreach (var prop in pt.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    {
+                        if (prop.PropertyType != typeof(string) || !prop.CanRead || prop.GetIndexParameters().Length != 0)
+                            continue;
+                        if (indicatorNickProp != null)
+                        {
+                            indicatorNickProp = null; // ambiguous: rely on the label instead
+                            break;
+                        }
+                        indicatorNickProp = prop;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static object IndicatorPlayer(InGamePlayerActivityIndicator ind)
+        {
+            ResolveIndicatorProps();
+            if (ind == null || indicatorPlayerProp == null)
+                return null;
+            try { return indicatorPlayerProp.GetValue(ind, null); }
+            catch { return null; }
+        }
+
+        private static string IndicatorPlayerNickname(object player)
+        {
+            ResolveIndicatorProps();
+            if (player == null || indicatorNickProp == null)
+                return null;
+            try { return indicatorNickProp.GetValue(player, null) as string; }
+            catch { return null; }
+        }
+
+        private static bool HasPilotRgb(Color c)
+        {
+            return c.r > 0.01f || c.g > 0.01f || c.b > 0.01f;
+        }
+
         private bool TryResolveMpPilotColorUi(object owner, string playerName, out Color color)
         {
             color = Color.white;
@@ -45,8 +104,7 @@ namespace LiftoffGhostLines
                 InGamePlayerActivityIndicator ind = indicators[i];
                 if (ind == null)
                     continue;
-                object p = null;
-                try { p = ind.Player; } catch { }
+                object p = IndicatorPlayer(ind);
                 string primary = "";
                 try
                 {
@@ -55,23 +113,33 @@ namespace LiftoffGhostLines
                         primary = t.text ?? "";
                 }
                 catch { }
+                string nick = IndicatorPlayerNickname(p);
                 bool match = (p != null && owner != null && object.ReferenceEquals(p, owner)) ||
+                    (!string.IsNullOrEmpty(nick) && !string.IsNullOrEmpty(playerName) &&
+                     string.Equals(nick.Trim(), playerName.Trim(), System.StringComparison.OrdinalIgnoreCase)) ||
                     (primary.Trim().Length > 0 &&
                      primary.Trim().StartsWith(playerName, System.StringComparison.OrdinalIgnoreCase));
                 if (!match)
                     continue;
                 try
                 {
+                    // 2.0 tints the background with the pilot's drone LED colour,
+                    // whose alpha is often 0, so only RGB is tested (an inactive
+                    // pilot's background is Color.clear and is skipped).
                     Image bg = AccessTools.Field(typeof(InGamePlayerActivityIndicator), "imgBackground").GetValue(ind) as Image;
-                    if (bg != null && bg.color.a > 0.5f)
+                    if (bg != null && HasPilotRgb(bg.color))
                     {
                         color = bg.color;
+                        color.a = 1f;
                         return true;
                     }
+                    // The avatar is normally untinted (white); only a real tint counts.
                     Image img = AccessTools.Field(typeof(InGamePlayerActivityIndicator), "imgPlayer").GetValue(ind) as Image;
-                    if (img != null && img.color.a > 0.5f)
+                    if (img != null && img.color.a > 0.5f && HasPilotRgb(img.color) &&
+                        (img.color.r < 0.95f || img.color.g < 0.95f || img.color.b < 0.95f))
                     {
                         color = img.color;
+                        color.a = 1f;
                         return true;
                     }
                 }
@@ -280,7 +348,7 @@ namespace LiftoffGhostLines
                     }
                 }
                 if (value && !hasInstance)
-                    AddStickCamInstance(null, t);
+                    ToggleStickCamFor(t);
                 else if (!value && hasInstance)
                     RemoveStickCamInstance(null, t);
                 return;

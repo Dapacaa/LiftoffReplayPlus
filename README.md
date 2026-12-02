@@ -1,8 +1,8 @@
 # LiftoffReplayPlus
 
-Liftoff Replay Plus is an unofficial BepInEx mod for Liftoff 1.7.6 that adds tools for studying replays and flying multiplayer. It is not affiliated with Liftoff or its developers.
+Liftoff Replay Plus is an unofficial BepInEx mod for Liftoff 2.0 that adds tools for studying replays and flying multiplayer. It is not affiliated with Liftoff or its developers.
 
-- **Replays** - race lines with speed heatmap, live deltas between pilots, stick input graphs, picture-in-picture views, freecam and orbit cameras, xray, and trimming.
+- **Replays** - race lines with speed heatmap, live deltas between pilots, gate-to-gate splits, stick input graphs, picture-in-picture views, freecam and orbit cameras, xray, and trimming.
 - **Multiplayer** - picture-in-picture views and live input graphs for other pilots, freecam, gate splits with lap history, a lobby browser that can join when a slot opens, chat formatting, and workshop auto download.
 
 Every control can be rebound.
@@ -25,6 +25,7 @@ A massive thank you to **H.K.** for helping bug test during development.
   - [Xray](#xray)
   - [Speed Heatmap](#speed-heatmap)
   - [Stick Graph](#stick-graph)
+  - [Splits](#splits)
   - [Picture in Picture](#picture-in-picture)
   - [Replay Trim](#replay-trim)
   - [Camera Zoom](#camera-zoom)
@@ -47,7 +48,7 @@ A massive thank you to **H.K.** for helping bug test during development.
 
 ## Requirements
 
-- Liftoff 1.7.6 (Windows)
+- Liftoff 2.0 (Windows)
 
 ## Installation
 
@@ -77,7 +78,7 @@ The game's replay interface is replaced with the mod's own: the playback bar, th
 </p>
 
 - **Draggable** - every element, including the playback bar and the Stick Cam overlay, can be dragged anywhere on the screen.
-- **Resizable** - the playback bar, Stick Cam overlay, input graphs, and PIP windows can be resized from their edges or corners.
+- **Resizable** - the playback bar, Stick Cam overlay, input graphs, Splits window, and PIP windows can be resized from their edges or corners.
 - **Pinnable** - use the pin button to keep the playback bar (or an open window) on screen instead of fading away when the mouse is idle.
 - **Persistent** - overlay positions and sizes, Dark Mode, Stick Cam, Drone Trails, PIP settings, key bindings, and whether the Settings panel is open are saved in the BepInEx config file and restored on the next launch. A few per-replay choices are not saved.
 
@@ -89,8 +90,8 @@ The leaderboard screen includes a few quality-of-life improvements:
 - **Drag to select pilots** - click and drag across the pilot rows to check or uncheck multiple pilot toggles at once. The game's limit of 5 selected pilots still applies.
 
 <p align="center">
-  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Leaderboardmenusearch.gif" alt="Track search" width="420">
-  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Leaderboardmenudrag.gif" alt="Drag to select pilots" width="190">
+  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/LeaderboardSearch.gif" alt="Track search" width="420">
+  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Selections.gif" alt="Drag to select pilots" width="190">
 </p>
 
 ## Replay Features
@@ -100,7 +101,8 @@ The leaderboard screen includes a few quality-of-life improvements:
 Every selected pilot's flight path is drawn as a colored race line, so you can see exactly where each drone flew.
 
 - **Race Lines** - `L` shows or hides all lines; the Line column in the Settings panel (gear icon) shows or hides individual pilots. Lines can be drawn smoothed or as recorded (`K`), and Show Lines Through Objects (`J`) keeps them visible behind terrain.
-- **Delta Display** (`M`) - shows how far ahead or behind each drone is compared with the reference pilot, chosen in the Settings panel's Ref column. Matching uses drone position, path shape, direction, and timing, so it stays accurate around corners, crossings, and close passes.
+- **Delta Display** (`M`) - shows how far ahead or behind each drone is compared with the reference pilot, chosen in the Settings panel's Ref column. Each lap is matched to the reference lap from start to finish by position and direction, then lined up exactly at every gate both pilots flew through and at the finish. It stays steady through crossings and close passes, agrees with the [Splits](#splits) at each gate, and ends on the real lap-time gap.
+- **Hover readout** - point at a race line to see that pilot's speed at that spot.
 - **Name Tags** (`N`) - an in-world name tag over each drone. In freecam or the orbit camera, click a name tag to spectate that pilot.
 
 <p align="center">
@@ -141,10 +143,23 @@ The Stick Graph is a full-lap chart of a pilot's recorded stick inputs, useful f
 - **Multiple graphs** - open graphs for several pilots at once. The `+` button opens a copy of the current graph, for example to compare two channels of the same pilot side by side.
 - **Speed heatmap** (striped button) - colors the trace by the drone's speed at each moment, on the same scale and colors as the race-line heatmap, so you can see what the sticks were doing where the drone slowed down.
 - **Playhead** - a white cursor shows exactly where the current replay time is within the lap.
+- **Hover readout** - point at the trace to see the lap time, speed, and stick position at that moment. Yaw, roll, and pitch read from -100% to +100% around center.
 - **Draggable and resizable** - grab anywhere on the graph to move it, or drag its edges and corners to resize it. Use the pin button to keep it from fading out when the mouse is idle.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/InputGraph.gif" alt="Stick graph showing stick inputs" width="420">
+</p>
+
+### Splits
+
+The Splits window breaks the lap into gate-to-gate splits (S1, S2, ...) and shows each selected pilot's lap as a row of colored bars, so you can see at a glance where time was gained or lost. Open it with the splits button (colored bars) on the playback bar.
+
+- **Colors** - greener is faster. Each split is compared with the reference pilot from the Settings panel's Ref column: green where the pilot was faster, grey where they were even (so the reference's own row is grey), and yellow then red as they get slower (red is 10% or more). The `vs Ref` button switches to comparing against the fastest time anyone set in each split, where the fastest is green.
+- **Hover** - shows the split's gates, its time, and the gap to the reference or the best, and highlights that stretch on the race line.
+- **Click** - jumps the replay to where that pilot starts the split. Right-click and choose Trim playback to split to [trim](#replay-trim) the replay to exactly that split.
+
+<p align="center">
+  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Splits.png" alt="Splits window comparing two pilots" width="620">
 </p>
 
 ### Picture in Picture
@@ -152,6 +167,7 @@ The Stick Graph is a full-lap chart of a pilot's recorded stick inputs, useful f
 Watch any pilot's FPV in its own window while the replay plays. Press `P` for the spectated pilot, or use the PIP column in the Settings panel.
 
 - Move, resize, pin, and close each PIP window independently.
+- Once the UI hides, each window shows its pilot's name in the corner, in that pilot's color.
 - Choose automatic or fixed 15 Hz, 30 Hz, or 60 Hz refresh rates.
 - Choose the PIP render resolution and draw distance.
 
@@ -165,6 +181,7 @@ Trim the replay to focus on a specific section, for example studying one gate se
 
 - **Toggle** - the trim button on the playback bar turns trimming on and off.
 - **Handles** - drag the orange flag handles on the slider to set the start and end of the trimmed region.
+- **Trim to a split** - right-click a split in the [Splits](#splits) window and choose Trim playback to split to trim exactly to that gate-to-gate stretch.
 
 <p align="center">
   <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Trim.gif" alt="Trimming the replay with flag handles" width="420">
@@ -209,7 +226,7 @@ Trim the replay to focus on a specific section, for example studying one gate se
 | `V` | Toggle first person / third person (replaces the game's three-step cycle); from freecam, return to the drone camera; from the orbit camera, go to first person |
 | Middle mouse button | Return to the drone camera |
 
-All keys listed above are the defaults and can be rebound in-game (except the arrow keys and mouse actions, which are fixed). See [Control Bindings](#control-bindings).
+All keys listed above are the defaults and can be rebound in-game (except the arrow keys and mouse actions, which are fixed). The Splits window has no default key; give it one in [Control Bindings](#control-bindings).
 
 ## Multiplayer Features
 
@@ -233,7 +250,7 @@ Press `F2` in a multiplayer room to open the multiplayer menu. It is draggable a
 
 ### Pilot PIP Windows and Live Input Graphs
 
-- **PIP windows** - watch any other pilot's FPV in its own window while you fly or spectate. Each window has a pilot dropdown in its title bar and can be moved, resized, pinned, and closed independently.
+- **PIP windows** - watch any other pilot's FPV in its own window while you fly or spectate. Each window has a pilot dropdown in its title bar and can be moved, resized, pinned, and closed independently. When the title bar hides, the pilot's name stays in the corner in their color.
 - **Live Input Graph** - a running chart of a pilot's stick inputs. The history survives resets and respawns, and the gap where no input was received is drawn as a red trace. If the pilot leaves, the graph switches to the next available pilot.
 - **Docking** - graphs can be docked inside a PIP window.
 - **External Monitor PiP** (Windows only) - shows a PIP window in its own desktop window, so it can sit on a second monitor.

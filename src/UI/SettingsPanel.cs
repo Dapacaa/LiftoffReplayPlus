@@ -393,22 +393,8 @@ namespace LiftoffGhostLines
                     break;
                 }
                 case 2:
-                {
-                    bool hasInstance = false;
-                    for (int s = 0; s < stickCamInstances.Count; s++)
-                    {
-                        if (stickCamInstances[s].entry == entry)
-                        {
-                            hasInstance = true;
-                            break;
-                        }
-                    }
-                    if (value && !hasInstance)
-                        AddStickCamInstance(entry, null);
-                    else if (!value && hasInstance)
-                        RemoveStickCamInstance(entry, null);
+                    SetStickCamFor(entry, value);
                     break;
-                }
                 case 3:
                     entry.deltaDisplayVisible = value;
                     break;
@@ -787,15 +773,7 @@ namespace LiftoffGhostLines
                     if (DrawSettingsTarget(new Rect(panel.xMax - 182f, y + 3f, 18f, 18f), graphOpen, alpha, 1, i))
                         ToggleStickGraphFor(entry);
                     HandleSettingsRadioDrag(i, 1, new Rect(panel.xMax - 182f, y + 3f, 18f, 18f));
-                    bool stickPinned = false;
-                    for (int sc = 0; sc < stickCamInstances.Count; sc++)
-                    {
-                        if (stickCamInstances[sc].entry == entry)
-                        {
-                            stickPinned = true;
-                            break;
-                        }
-                    }
+                    bool stickPinned = IsStickCamOnFor(entry);
                     if (DrawSettingsTarget(new Rect(panel.xMax - 152f, y + 3f, 18f, 18f), stickPinned, alpha, 2, i))
                         ToggleStickCamFor(entry);
                     HandleSettingsRadioDrag(i, 2, new Rect(panel.xMax - 152f, y + 3f, 18f, 18f));

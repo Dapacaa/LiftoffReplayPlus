@@ -487,9 +487,9 @@ namespace LiftoffGhostLines
             }
             else
             {
-                if (Input.GetMouseButtonDown(1) || (Input.GetMouseButton(1) && !cameraLookDragActive))
+                if ((Input.GetMouseButtonDown(1) || (Input.GetMouseButton(1) && !cameraLookDragActive)) && !IsMouseOverSectorWindow())
                     BeginCameraLookDrag();
-                if (Input.GetMouseButton(1))
+                if (Input.GetMouseButton(1) && cameraLookDragActive)
                 {
                     Vector2 delta = ReadCameraLookDelta();
 
@@ -533,6 +533,9 @@ namespace LiftoffGhostLines
                 IsDroneLabelInteractionBlocked(Input.mousePosition))
                 return true;
             if (multiplayerPipMenuOpen || mpZoomActive || mpMenuDrag.Dragging)
+                return true;
+            // Keep the cursor while it rests on a race line's speed readout.
+            if (raceLineHoverFound && Time.frameCount - raceLineHoverFrame <= 2)
                 return true;
             for (int i = 0; i < multiplayerPipWindows.Count; i++)
             {

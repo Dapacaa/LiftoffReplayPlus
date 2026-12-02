@@ -1677,14 +1677,9 @@ namespace LiftoffGhostLines
                     }
                 }
 
-                string pipWindowName = window.target.playerName;
-                if (!string.IsNullOrEmpty(pipWindowName) && !chromeVisible)
-                {
-                    GUI.color = new Color(0f, 0f, 0f, a);
-                    GUI.Label(new Rect(panel.x + 7f, panel.y + 5f, panel.width - 4f, 14f), pipWindowName, settingsSmallStyle);
-                    GUI.color = new Color(0.863f, 0.863f, 0.863f, a);
-                    GUI.Label(new Rect(panel.x + 6f, panel.y + 4f, panel.width - 4f, 14f), pipWindowName, settingsSmallStyle);
-                }
+                if (!chromeVisible)
+                    DrawPipNamePlate(panel, window.target.playerName,
+                        window.target.pilotColorResolved ? window.target.pilotColor : new Color(0.863f, 0.863f, 0.863f), a);
 
                 if (chromeVisible)
                 {

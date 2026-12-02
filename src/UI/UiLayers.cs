@@ -21,6 +21,8 @@ namespace LiftoffGhostLines
             switch (layer)
             {
                 case UI_LAYER_STICKGRAPH:
+                    if (SectorWindowVisible && (sectorRect.Contains(p) || (sectorMenuOpen && sectorMenuRect.Contains(p))))
+                        return true;
                     for (int i = 0; i < stickGraphs.Count; i++)
                         if (stickGraphs[i].fadeAmount > 0.01f && stickGraphs[i].rect.Contains(p))
                             return true;
@@ -93,6 +95,7 @@ namespace LiftoffGhostLines
                     stickGraphBusy = true;
             }
             return playbackMouseCaptured || draggingScrubber || isDraggingHandle || draggingStickCam ||
+                sectorDragging || sectorResizing ||
                 settingsDrag.Dragging || stickCamResizing || playbackResizing ||
                 stickGraphBusy ||
                 (currentPlaybackOverlayRectValid && currentPlaybackOverlayRect.Contains(mousePosition)) ||

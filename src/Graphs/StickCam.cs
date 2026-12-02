@@ -613,17 +613,75 @@ namespace LiftoffGhostLines
             }
         }
 
-        private void ToggleStickCamFor(GhostLineEntry entry)
+        // Replay only: with Stick Cam on and nothing pinned, one default stick cam
+        // follows the spectated pilot. The pilot list counts it as that pilot's.
+        private bool IsDefaultStickCamShowingFor(GhostLineEntry entry)
+        {
+            return replayReady && stickCamEnabled && entry != null &&
+                ReferenceEquals(entry, spectatedEntry) && stickCamInstances.Count == 0 && dockedStickPip == null;
+        }
+
+        private bool HasStickCamInstanceFor(GhostLineEntry entry)
         {
             for (int i = 0; i < stickCamInstances.Count; i++)
             {
                 if (stickCamInstances[i].entry == entry)
-                {
-                    RemoveStickCamInstance(entry, null);
-                    return;
-                }
+                    return true;
             }
+            return false;
+        }
+
+        private bool IsStickCamOnFor(GhostLineEntry entry)
+        {
+            return HasStickCamInstanceFor(entry) || IsDefaultStickCamShowingFor(entry);
+        }
+
+        private void SetStickCamFor(GhostLineEntry entry, bool on)
+        {
+            if (IsStickCamOnFor(entry) != on)
+                ToggleStickCamFor(entry);
+        }
+
+        private void ToggleStickCamFor(GhostLineEntry entry)
+        {
+            if (HasStickCamInstanceFor(entry))
+            {
+                RemoveStickCamInstance(entry, null);
+                return;
+            }
+            if (IsDefaultStickCamShowingFor(entry))
+            {
+                // Same as the default stick cam's own close button.
+                stickCamEnabled = false;
+                currentStickCamOverlayRectValid = false;
+                currentStickCamCloseRectValid = false;
+                SaveDisplayPreferences();
+                return;
+            }
+            // Pinning a second pilot would hide the default stick cam (it only
+            // draws when nothing is pinned), so keep it as the spectated pilot's
+            // own stick cam, where it already is.
+            if (spectatedEntry != null && IsDefaultStickCamShowingFor(spectatedEntry))
+            {
+                stickCamInstances.Add(new StickCamInstance
+                {
+                    entry = spectatedEntry,
+                    x = stickCamX,
+                    y = stickCamY,
+                    size = stickCamSize
+                });
+            }
+            EnsureStickCamEnabled();
             AddStickCamInstance(entry, null);
+        }
+
+        // Pinned stick cams only draw while Stick Cam is on.
+        private void EnsureStickCamEnabled()
+        {
+            if (stickCamEnabled)
+                return;
+            stickCamEnabled = true;
+            SaveDisplayPreferences();
         }
 
         private void ToggleStickCamFor(MultiplayerPipTarget target)
@@ -636,6 +694,7 @@ namespace LiftoffGhostLines
                     return;
                 }
             }
+            EnsureStickCamEnabled();
             AddStickCamInstance(null, target);
         }
     }

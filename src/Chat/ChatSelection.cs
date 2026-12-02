@@ -333,6 +333,12 @@ namespace LiftoffGhostLines
         private bool IsGameMenuOpenCached()
         {
             float now = Time.unscaledTime;
+            // InGameMenu.Exists() is cheap while the game has its instance cached,
+            // but with no in-flight menu at all (main menu, waiting room) it scans
+            // the whole scene on every call, and OnGUI calls this several times a
+            // frame. After a lookup that found nothing, wait for the next scan.
+            if (cachedInGameMenu == null && now < nextInGameMenuScanAt)
+                return false;
             // Fast path: if the singleton resolves, it already knows the state and
             // the scene-wide scan can be skipped entirely. Only fall back to the
             // cached instance then the scan when the singleton is unresolved
