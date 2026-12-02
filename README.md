@@ -143,7 +143,7 @@ Greener is faster. Each split is compared with the reference pilot: green is fas
 Hover a split to see its gates, its time, and the gap, and to highlight it on the race line. Click a split to jump there, or right-click it and choose Trim playback to split.
 
 <p align="center">
-  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Splits.png" alt="Splits window comparing two pilots" width="620">
+  <img src="https://github.com/Dapacaa/LiftoffReplayPlus/releases/download/media/Splits2.png" alt="Splits window comparing five pilots" width="620">
 </p>
 
 ### Picture in Picture
