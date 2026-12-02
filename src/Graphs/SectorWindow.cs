@@ -7,8 +7,9 @@ namespace LiftoffGhostLines
 {
     // Replay sector heatmap: one bar per pilot, split into sectors (gate to
     // gate), each coloured by how far that pilot was off the best time for the
-    // sector. Gate crossings come from each pilot's recorded path run through
-    // the track's checkpoint trigger volumes, so it needs no game race data.
+    // sector. With a race loaded the gate times are the game's own recorded
+    // passes (RaceSplits.cs); without one, each pilot's recorded path is run
+    // through the track's checkpoint trigger volumes instead.
     public partial class GhostLinePoller
     {
         private const float SECTOR_WINDOW_MIN_W = 320f;
@@ -50,6 +51,8 @@ namespace LiftoffGhostLines
 
         private readonly List<SectorPilot> sectorPilots = new List<SectorPilot>();
         private float[] sectorBest = new float[0];
+        // Sum of the best time in every split; NaN unless each has one.
+        private float sectorBestLap = float.NaN;
         private SectorPilot[] sectorBestBy = new SectorPilot[0];
         private float[] sectorRefWidths = new float[0];
         private int sectorCount;
@@ -179,20 +182,16 @@ namespace LiftoffGhostLines
             {
                 sectorPilots.Clear();
                 sectorCount = 0;
+                sectorBestLap = float.NaN;
                 ModLog.LogFile("[GhostLines] sectors rebuild EX " + ex);
             }
-        }
-
-        private struct SectorCrossing
-        {
-            public int gate;
-            public float time;
         }
 
         private void RebuildSectors()
         {
             sectorPilots.Clear();
             sectorCount = 0;
+            sectorBestLap = float.NaN;
 
             // Every checkpoint trigger volume on the track, grouped per checkpoint.
             var gates = new List<Collider[]>();
@@ -213,7 +212,34 @@ namespace LiftoffGhostLines
             }
             sectorGateCount = gates.Count;
 
-            var crossings = new Dictionary<SectorPilot, List<SectorCrossing>>();
+            // The game's own pass times along the race's checkpoint order when
+            // there is a race; path crossings of every checkpoint otherwise.
+            sectorRefPilot = null;
+            string noCourse = null;
+            List<CoursePassage> course = null;
+            // Own call so a game update that renames the race fields only
+            // costs this path, not the window.
+            try { course = BuildRaceCourse(cps, out noCourse); }
+            catch (System.Exception ex) { noCourse = ex.GetType().Name; }
+            if (course != null)
+            {
+                if (BuildRaceSectors(course))
+                {
+                    if (sectorVsRef && referenceEntry != null)
+                        foreach (SectorPilot sp in sectorPilots)
+                            if (sp.entry == referenceEntry)
+                                sectorRefPilot = sp;
+                    FinishSectors();
+                    return;
+                }
+                sectorPilots.Clear();
+                sectorCount = 0;
+                sectorGateCount = gates.Count;
+            }
+            else if (ModLog.DebugEnabled)
+                Debug.Log("[GhostLines] sectors: no race course (" + noCourse + "), using checkpoint crossings");
+
+            var crossings = new Dictionary<SectorPilot, List<GateCrossing>>();
             foreach (GhostLineEntry entry in entries)
             {
                 if (entry == null || !entry.built || entry.stateTimes == null || entry.originalPositions == null ||
@@ -257,30 +283,23 @@ namespace LiftoffGhostLines
             foreach (SectorPilot sp in sectorPilots)
                 if (crossings[sp].Count > crossings[reference].Count)
                     reference = sp;
-            List<SectorCrossing> refSeq = crossings[reference];
+            List<GateCrossing> refSeq = crossings[reference];
             sectorCount = refSeq.Count + 1;
+            float refSpan = SectorRaceSpan(reference, float.NaN);
 
             foreach (SectorPilot sp in sectorPilots)
             {
-                List<SectorCrossing> seq = crossings[sp];
+                List<GateCrossing> seq = crossings[sp];
                 sp.bounds = new float[sectorCount + 1];
                 sp.bounds[0] = sp.lapStart;
-                int from = 0;
-                float lastT = sp.lapStart;
+                int[] pair = GateSequenceMatch.Align(refSeq, reference.lapStart, refSpan,
+                    seq, sp.lapStart, SectorRaceSpan(sp, refSpan));
+                int paired = 0, filled = 0;
                 for (int k = 0; k < refSeq.Count; k++)
                 {
-                    float found = float.NaN;
-                    for (int j = from; j < seq.Count; j++)
-                    {
-                        if (seq[j].gate == refSeq[k].gate && seq[j].time > lastT)
-                        {
-                            found = seq[j].time;
-                            from = j + 1;
-                            lastT = found;
-                            break;
-                        }
-                    }
-                    sp.bounds[k + 1] = found;
+                    sp.bounds[k + 1] = pair[k] >= 0 ? seq[pair[k]].time : float.NaN;
+                    if (pair[k] >= 0)
+                        paired++;
                 }
                 sp.bounds[sectorCount] = float.IsNaN(sp.lapTime) ? float.NaN : sp.lapStart + sp.lapTime;
                 for (int k = 1; k < sectorCount; k++)
@@ -294,6 +313,8 @@ namespace LiftoffGhostLines
                         hi = sp.entry.stateTimes[sp.entry.stateTimes.Length - 1];
                     Vector3 refPos = SamplePathPosition(reference.entry, refSeq[k - 1].time);
                     sp.bounds[k] = NearestPathTime(sp.entry, refPos, sp.bounds[k - 1], hi);
+                    if (!float.IsNaN(sp.bounds[k]))
+                        filled++;
                 }
                 sp.times = new float[sectorCount];
                 for (int k = 0; k < sectorCount; k++)
@@ -301,8 +322,28 @@ namespace LiftoffGhostLines
                     float a = sp.bounds[k], b = sp.bounds[k + 1];
                     sp.times[k] = float.IsNaN(a) || float.IsNaN(b) || b <= a ? float.NaN : b - a;
                 }
+                if (ModLog.DebugEnabled)
+                {
+                    Debug.Log("[GhostLines] sectors: " + sp.entry.pilotName + " crossings=" + seq.Count +
+                        " paired=" + paired + "/" + refSeq.Count + " filled=" + filled +
+                        " missing=" + (refSeq.Count - paired - filled));
+                    if (paired < refSeq.Count && sp != reference)
+                        Debug.Log("[GhostLines] sectors: " + sp.entry.pilotName + " gates " + DescribeCrossings(seq, sp.lapStart));
+                }
             }
+            if (ModLog.DebugEnabled)
+            {
+                Debug.Log("[GhostLines] sectors: ref " + reference.entry.pilotName + " gates " + DescribeCrossings(refSeq, reference.lapStart));
+                Debug.Log("[GhostLines] sectors: gates=" + gates.Count + " refCrossings=" + refSeq.Count +
+                    " pilots=" + sectorPilots.Count + " ref=" + reference.entry.pilotName);
+            }
+            FinishSectors();
+        }
 
+        // Best time per sector, column widths, the best possible lap, and the
+        // row order (fastest lap first).
+        private void FinishSectors()
+        {
             sectorBest = new float[sectorCount];
             sectorBestBy = new SectorPilot[sectorCount];
             sectorRefWidths = new float[sectorCount];
@@ -330,6 +371,11 @@ namespace LiftoffGhostLines
             for (int k = 0; k < sectorCount; k++)
                 sectorRefWidths[k] = refTotal > 0f ? sectorRefWidths[k] / refTotal : 1f / sectorCount;
 
+            // Every split's best time added up; only when each split has one.
+            sectorBestLap = sectorCount > 1 ? 0f : float.NaN;
+            for (int k = 0; k < sectorCount && !float.IsNaN(sectorBestLap); k++)
+                sectorBestLap = float.IsNaN(sectorBest[k]) ? float.NaN : sectorBestLap + sectorBest[k];
+
             if (sectorPilots.Count != sectorFitRows)
                 sectorFitHeight = true;
             sectorPilots.Sort((x, y) =>
@@ -338,8 +384,35 @@ namespace LiftoffGhostLines
                 if (xn != yn) return xn ? 1 : -1;
                 return xn ? 0 : x.lapTime.CompareTo(y.lapTime);
             });
-            if (ModLog.DebugEnabled) Debug.Log("[GhostLines] sectors: gates=" + gates.Count + " refCrossings=" + refSeq.Count +
-                " pilots=" + sectorPilots.Count + " ref=" + reference.entry.pilotName);
+        }
+
+        // Race length for the pairing's timing tiebreak: the lap time, else the
+        // recorded part of the race, or the reference's when given (an
+        // unfinished run is assumed to keep the reference's pace).
+        private static float SectorRaceSpan(SectorPilot sp, float fallback)
+        {
+            if (!float.IsNaN(sp.lapTime))
+                return sp.lapTime;
+            if (!float.IsNaN(fallback))
+                return fallback;
+            return sp.entry.stateTimes[sp.entry.stateTimes.Length - 1] - sp.lapStart;
+        }
+
+        // "gate@raceTime" per crossing, "3+4@" for gates entered at once (debug log).
+        private static string DescribeCrossings(List<GateCrossing> seq, float start)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (GateCrossing c in seq)
+            {
+                if (sb.Length > 0)
+                    sb.Append(' ');
+                sb.Append(c.gate);
+                if (c.alsoGates != null)
+                    foreach (int g in c.alsoGates)
+                        sb.Append('+').Append(g);
+                sb.Append('@').Append((c.time - start).ToString("0.000"));
+            }
+            return sb.ToString();
         }
 
         private const float SECTOR_FILL_MAX_DIST = 15f;
@@ -403,9 +476,9 @@ namespace LiftoffGhostLines
         }
 
         // Times the path enters each gate volume during the lap, in time order.
-        private static List<SectorCrossing> FindGateCrossings(GhostLineEntry entry, float lapStart, List<Collider[]> gates)
+        private static List<GateCrossing> FindGateCrossings(GhostLineEntry entry, float lapStart, List<Collider[]> gates)
         {
-            var result = new List<SectorCrossing>();
+            var result = new List<GateCrossing>();
             Vector3[] pts = entry.originalPositions;
             float[] times = entry.positionTimes ?? entry.stateTimes;
             int n = Mathf.Min(pts.Length, times.Length);
@@ -437,17 +510,23 @@ namespace LiftoffGhostLines
                     {
                         float t = Mathf.Lerp(times[i - 1], times[i], enter);
                         if (t - lastHit > SECTOR_REENTRY_GAP && t > lapStart + SECTOR_EDGE_SKIP && t < lapEnd - SECTOR_EDGE_SKIP)
-                            result.Add(new SectorCrossing { gate = g, time = t });
+                            result.Add(new GateCrossing { gate = g, time = t });
                         lastHit = t;
                     }
                     wasInside = inside;
                 }
             }
             result.Sort((x, y) => x.time.CompareTo(y.time));
+            // Gates entered within the same instant are one crossing that
+            // keeps every gate's identity, so pilots who touched them in a
+            // different order still pair up.
             for (int i = result.Count - 1; i > 0; i--)
             {
                 if (result[i].time - result[i - 1].time < SECTOR_SAME_GATE_GAP)
+                {
+                    result[i - 1] = result[i - 1].Absorb(result[i]);
                     result.RemoveAt(i);
+                }
             }
             return result;
         }
@@ -860,8 +939,10 @@ namespace LiftoffGhostLines
             }
             sectorTitleStyle.normal.textColor = darkMode ? Color.white : new Color(0.1f, 0.1f, 0.1f);
             GUI.color = new Color(1f, 1f, 1f, alpha * uiFadeAlpha);
-            GUI.Label(new Rect(panel.x + 12f, panel.y + 4f, modeBtn.x - panel.x - 18f, 22f),
-                "Splits" + (sectorCount > 1 ? "  (" + sectorCount + ")" : ""), sectorTitleStyle);
+            string title = "Splits" + (sectorCount > 1 ? "  (" + sectorCount + ")" : "");
+            GUI.Label(new Rect(panel.x + 12f, panel.y + 4f, modeBtn.x - panel.x - 18f, 22f), title, sectorTitleStyle);
+            float bestX = panel.x + 12f + sectorTitleStyle.CalcSize(new GUIContent(title)).x + 16f;
+            DrawSectorBestLap(new Rect(bestX, panel.y + 4f, modeBtn.x - 10f - bestX, 22f), mouse, covered, alpha);
 
             bool modeHover = modeBtn.Contains(mouse);
             GUI.color = modeHover ? new Color(1f, 1f, 1f, 0.92f * alpha) : ThemeButtonBg(alpha);
@@ -1116,6 +1197,107 @@ namespace LiftoffGhostLines
             float w = st.CalcSize(new GUIContent("S" + (k + 1))).x + 2f;
             float x = Mathf.Clamp(center - w * 0.5f, bars.x, bars.xMax - w);
             return new Rect(x, y, w, h);
+        }
+
+        private GUIStyle sectorBestLabelStyle;
+        private GUIStyle sectorBestValueStyle;
+        private static readonly string[] SectorBestPrefixes = { "Best possible lap", "Best possible", "Best" };
+
+        // "Best possible lap 9.218" in the title bar, in whatever room the
+        // title leaves; the longest wording that fits, nothing if none does.
+        private void DrawSectorBestLap(Rect room, Vector2 mouse, bool covered, float alpha)
+        {
+            if (float.IsNaN(sectorBestLap) || sectorPilots.Count == 0 || room.width <= 0f)
+                return;
+            if (sectorBestLabelStyle == null)
+            {
+                sectorBestLabelStyle = new GUIStyle(settingsSmallStyle);
+                sectorBestLabelStyle.fontSize = 12;
+                sectorBestLabelStyle.alignment = TextAnchor.MiddleLeft;
+                sectorBestLabelStyle.clipping = TextClipping.Overflow;
+                sectorBestValueStyle = new GUIStyle(sectorBestLabelStyle);
+                sectorBestValueStyle.fontSize = 13;
+                sectorBestValueStyle.fontStyle = FontStyle.Bold;
+            }
+            string value = sectorBestLap.ToString("0.000");
+            float valueW = sectorBestValueStyle.CalcSize(new GUIContent(value)).x;
+            string prefix = null;
+            float prefixW = 0f;
+            foreach (string p in SectorBestPrefixes)
+            {
+                float w = sectorBestLabelStyle.CalcSize(new GUIContent(p)).x;
+                if (w + 5f + valueW <= room.width)
+                {
+                    prefix = p;
+                    prefixW = w;
+                    break;
+                }
+            }
+            if (prefix == null)
+                return;
+
+            Color green = darkMode ? new Color(0.45f, 0.9f, 0.55f) : new Color(0.05f, 0.5f, 0.15f);
+            Color label = ThemeDimLabel(alpha);
+            Color oldLabel = sectorBestLabelStyle.normal.textColor, oldValue = sectorBestValueStyle.normal.textColor;
+            GUI.color = Color.white;
+            sectorBestLabelStyle.normal.textColor = label;
+            GUI.Label(new Rect(room.x, room.y, prefixW, room.height), prefix, sectorBestLabelStyle);
+            Rect valueRect = new Rect(room.x + prefixW + 5f, room.y, valueW, room.height);
+            sectorBestValueStyle.normal.textColor = new Color(green.r, green.g, green.b, alpha);
+            GUI.Label(valueRect, value, sectorBestValueStyle);
+            sectorBestLabelStyle.normal.textColor = oldLabel;
+            sectorBestValueStyle.normal.textColor = oldValue;
+
+            // Dotted underline: there is more on hover.
+            GUI.color = new Color(label.r, label.g, label.b, 0.7f * label.a);
+            float uy = Mathf.Round(valueRect.center.y + 8f);
+            for (float x = valueRect.x; x < valueRect.xMax - 1f; x += 3f)
+                GUI.DrawTexture(new Rect(Mathf.Round(x), uy, 1f, 1f), whiteTex);
+
+            Rect hover = new Rect(room.x, room.y, valueRect.xMax - room.x, room.height);
+            if (!covered && !sectorMenuOpen && hover.Contains(mouse))
+                QueueHoverTooltip("Best possible lap  " + value, green, SectorBestLapTooltip(), alpha,
+                    STICK_GRAPH_TIP_SCALE, sectorRect);
+        }
+
+        private string SectorBestLapTooltip()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("Every split's best time added up.");
+            SectorPilot fastest = null;
+            foreach (SectorPilot sp in sectorPilots)
+                if (!float.IsNaN(sp.lapTime) && (fastest == null || sp.lapTime < fastest.lapTime))
+                    fastest = sp;
+            if (fastest != null && fastest.lapTime > sectorBestLap)
+                sb.Append('\n').Append((fastest.lapTime - sectorBestLap).ToString("0.000"))
+                    .Append("s faster than the fastest lap (").Append(fastest.entry.pilotName ?? "pilot").Append(").");
+
+            // Who set the best splits, most first.
+            var counts = new Dictionary<SectorPilot, int>();
+            for (int k = 0; k < sectorCount; k++)
+                if (sectorBestBy[k] != null)
+                    counts[sectorBestBy[k]] = (counts.TryGetValue(sectorBestBy[k], out int c) ? c : 0) + 1;
+            var byCount = new List<KeyValuePair<SectorPilot, int>>(counts);
+            byCount.Sort((a, b) => b.Value.CompareTo(a.Value));
+            string line = "Best splits:";
+            for (int i = 0; i < byCount.Count; i++)
+            {
+                string part = " " + (byCount[i].Key.entry.pilotName ?? "pilot") + " " + byCount[i].Value +
+                    (i < byCount.Count - 1 ? "," : "");
+                if (line.Length + part.Length > 46)
+                {
+                    sb.Append('\n').Append(line);
+                    line = "";
+                }
+                line += part;
+            }
+            sb.Append('\n').Append(line);
+
+            sb.Append("\n\nIt may not be flyable in one lap. Some splits")
+              .Append("\nare fast because of the line a pilot set up in")
+              .Append("\nthe split before, which cost time there, so the")
+              .Append("\nbest splits don't always join into one real lap.");
+            return sb.ToString();
         }
 
         private string SectorLapLabel(SectorPilot sp)

@@ -140,6 +140,8 @@ The Splits window breaks the lap into gate-to-gate splits (S1, S2, ...) and show
 
 Greener is faster. Each split is compared with the reference pilot: green is faster, grey is even (so the reference's own row is grey), and yellow to red is slower, red being 10% or more. The `vs Ref` button switches to comparing with the fastest time in each split.
 
+The title bar shows the best possible lap: the fastest time in every split added up. Hover it to see who set each best split. It may not be flyable in one lap, since a fast split often depends on the line set up in the split before.
+
 Hover a split to see its gates, its time, and the gap, and to highlight it on the race line. Click a split to jump there, or right-click it and choose Trim playback to split.
 
 <p align="center">
